@@ -1,0 +1,3 @@
+User-agent: *
+Disallow: /website-upgrade/privacy.html
+Disallow: /?thaniye-admin=1

@@ -1,0 +1,60 @@
+@import "tailwindcss";
+@import "./odyssey.css";
+@import "./client-experience.css";
+
+@theme {
+  --color-olive: #657342;
+  --color-olive-dark: #4E5E32;
+  --color-olive-soft: #E8EBDD;
+  --color-forest: #263326;
+  --color-forest-dark: #1F2B1E;
+  --color-cream: #F7F5EE;
+  --color-surface: #FFFFFF;
+  --color-stone: #D4D8C8;
+  --color-ink: #263326;
+  --color-ink-muted: #46513E;
+
+  --font-serif: "Cormorant Garamond", Georgia, Cambria, "Times New Roman", serif;
+  --font-sans: "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    font-size: 16px;
+    background-color: #F7F5EE;
+    color: #263326;
+    scroll-behavior: smooth;
+  }
+
+  h1,
+  h2,
+  .font-display {
+    font-family: var(--font-serif);
+  }
+
+  :focus-visible {
+    outline: 2px solid #657342;
+    outline-offset: 3px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Final responsive safeguards */
+@media (max-width: 640px) {
+  .odyssey-shell { overflow-wrap: anywhere; }
+  .odyssey-shell a:focus-visible, .odyssey-shell button:focus-visible { outline-offset: 3px; }
+}

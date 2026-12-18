@@ -1,0 +1,24 @@
+
+# Thaniye local admin credentials and backups
+/thaniye-admin-preview/.admin-auth.json*
+/.thaniye-phase6a-backup-*/
+
+.env.local
+
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+*.log
+*.zip
+*.pem
+*.key
+.thaniye-*-backup*/
+index.html.upgrade-backup
+thaniye-admin-preview/
+thaniye-final-upgrade/
+website-upgrade-pack/
+.vercel/
+
+thaniye-source-review.txt

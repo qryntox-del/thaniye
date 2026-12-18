@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react';
+import { SERVICES_DATA } from '../data/services';
+import type { ConsultantProfile, ServiceItem } from '../types/consultation';
+
+export type DirectoryStatus = 'loading' | 'ready' | 'unavailable';
+interface DirectoryState {
+  consultants: ConsultantProfile[];
+  services: ServiceItem[];
+  status: DirectoryStatus;
+}
+const fallback = (status: DirectoryStatus): DirectoryState => ({
+  consultants: [], services: SERVICES_DATA, status,
+});
+export function usePublicDirectory(): DirectoryState {
+  const [state, setState] = useState<DirectoryState>(() => fallback('loading'));
+  useEffect(() => {
+    // Do not initialize Firebase or load public records in the admin route.
+    if (new URLSearchParams(window.location.search).get('thaniye-admin') === '1') return;
+    if (!import.meta.env.VITE_FIREBASE_API_KEY || !import.meta.env.VITE_FIREBASE_PROJECT_ID) {
+      setState(fallback('unavailable'));
+      return;
+    }
+    let active = true;
+    let generation = 0;
+    async function refresh() {
+      const token = ++generation;
+      try {
+        const { loadPublicDirectory } = await import('../admin/directoryFirestore');
+        const data = await loadPublicDirectory();
+        if (active && token === generation) setState(data);
+      } catch {
+        if (active && token === generation) setState(fallback('unavailable'));
+      }
+    }
+    const offline = () => { generation++; setState(fallback('unavailable')); };
+    void refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    window.addEventListener('offline', offline);
+    // Refresh periodically without a persistent listener; withdrawn records
+    // disappear on refresh/focus or within this interval while connected.
+    const interval = window.setInterval(refresh, 60000);
+    return () => {
+      active = false;
+      generation++;
+      clearInterval(interval);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+      window.removeEventListener('offline', offline);
+    };
+  }, []);
+  return state;
+}
