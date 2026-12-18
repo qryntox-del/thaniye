@@ -27,7 +27,7 @@ export function CinematicServiceVideo({ src, poster, alt }: CinematicServiceVide
 
   useEffect(() => {
     const node = host.current;
-    if (staticOnly || !node) return;
+    if (!node) return;
     // Fall back to a manual play control if the visibility API is unavailable.
     if (typeof IntersectionObserver === 'undefined') {
       setNear(true);
@@ -60,13 +60,13 @@ export function CinematicServiceVideo({ src, poster, alt }: CinematicServiceVide
 
   useEffect(() => {
     const media = video.current;
-    if (!media || failed || staticOnly) return;
+    if (!media || failed) return; media.defaultMuted = true; media.setAttribute("muted", ""); media.setAttribute("playsinline", ""); media.setAttribute("webkit-playsinline", "");
     media.muted = true;
     if (!inView || !pageVisible || userPaused) {
       media.pause();
       return;
     }
-    // Replay an already finished story when the viewer comes back to its section.
+    if (staticOnly) return; // Replay an already finished story when the viewer comes back to its section.
     if (media.ended) media.currentTime = 0;
     // If a browser blocks autoplay, preserve the poster and manual Play button.
     void media.play().catch(() => {});
@@ -91,9 +91,9 @@ export function CinematicServiceVideo({ src, poster, alt }: CinematicServiceVide
   return (
     <div ref={host} className="service-cinema-media">
       <img src={poster} alt={alt} width={1280} height={720} loading="lazy" decoding="async" />
-      {near && !staticOnly && !failed && <>
+      {near && !failed && <>
         <video ref={video} src={src} poster={poster}
-          className="service-cinema-video" muted playsInline loop autoPlay={inView && pageVisible && !userPaused} preload="auto"
+          className="service-cinema-video" muted playsInline loop autoPlay={inView && pageVisible && !userPaused && !staticOnly} preload={staticOnly ? "none" : "auto"} onCanPlay={(event) => { if (inView && pageVisible && !userPaused && !staticOnly) { event.currentTarget.muted = true; void event.currentTarget.play().catch(() => {}); } }}
           aria-hidden="true" disablePictureInPicture disableRemotePlayback tabIndex={-1}
           onPlay={() => { setPlaying(true); setEnded(false); }}
           onPause={() => setPlaying(false)}
@@ -113,4 +113,5 @@ export function CinematicServiceVideo({ src, poster, alt }: CinematicServiceVide
     </div>
   );
 }
+
 
