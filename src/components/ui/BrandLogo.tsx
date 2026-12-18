@@ -15,7 +15,7 @@ export const BrandLogo: FC<BrandLogoProps> = ({
 
   return (
     <span className="inline-flex items-center gap-3 select-none">
-      <img src="/thaniye-logo.png" alt="" className="h-11 w-11 shrink-0 object-contain" />
+      <img src="/thaniye-light-green.png" alt="" className="h-11 w-11 shrink-0 object-contain" />
       <span className="flex flex-col leading-none">
         <span
           className={`font-display text-2xl font-semibold tracking-tight ${textColor}`}
@@ -33,4 +33,5 @@ export const BrandLogo: FC<BrandLogoProps> = ({
     </span>
   );
 };
+
 
