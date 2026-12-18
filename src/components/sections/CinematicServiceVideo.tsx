@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { Pause, Play, RotateCcw } from 'lucide-react';
 
@@ -41,8 +41,8 @@ export function CinematicServiceVideo({ src, poster, alt }: CinematicServiceVide
     }, { rootMargin: '120px 0px' });
     const visibility = new IntersectionObserver((entries) => {
       const entry = entries[entries.length - 1];
-      if (entry) setInView(entry.isIntersecting && entry.intersectionRatio >= 0.4);
-    }, { threshold: [0, 0.4] });
+      if (entry) setInView(entry.isIntersecting && entry.intersectionRatio >= 0.15);
+    }, { threshold: [0, 0.15] });
     preload.observe(node);
     visibility.observe(node);
     return () => {
@@ -93,7 +93,7 @@ export function CinematicServiceVideo({ src, poster, alt }: CinematicServiceVide
       <img src={poster} alt={alt} width={1280} height={720} loading="lazy" decoding="async" />
       {near && !staticOnly && !failed && <>
         <video ref={video} src={src} poster={poster}
-          className="service-cinema-video" muted playsInline preload="metadata"
+          className="service-cinema-video" muted playsInline loop autoPlay={inView && pageVisible && !userPaused} preload="auto"
           aria-hidden="true" disablePictureInPicture disableRemotePlayback tabIndex={-1}
           onPlay={() => { setPlaying(true); setEnded(false); }}
           onPause={() => setPlaying(false)}
@@ -113,3 +113,4 @@ export function CinematicServiceVideo({ src, poster, alt }: CinematicServiceVide
     </div>
   );
 }
+
