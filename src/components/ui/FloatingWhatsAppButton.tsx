@@ -35,7 +35,7 @@ export const FloatingWhatsAppButton: FC = () => {
       transition={{ duration: shouldReduceMotion ? 0 : 0.45, delay: 0.3, ease: CALM_EASE }}
       whileHover={shouldReduceMotion ? undefined : { y: -3, scale: 1.03 }}
       whileTap={shouldReduceMotion ? undefined : { scale: 0.97 }}
-      className="group fixed bottom-5 right-4 z-40 inline-flex min-h-[48px] items-center gap-2.5 rounded-full bg-[#556B2F] px-4 py-3 text-sm font-semibold text-[#FFFFFF] shadow-[0_14px_30px_-10px_rgba(35,73,54,0.45)] ring-4 ring-[#E8EDDF]/90 transition-colors duration-200 hover:bg-[#234936] sm:bottom-7 sm:right-7 sm:px-5"
+      className="th-floating-whatsapp group fixed bottom-5 right-4 z-40 inline-flex min-h-[48px] items-center gap-2.5 rounded-full bg-[#556B2F] px-4 py-3 text-sm font-semibold text-[#FFFFFF] shadow-[0_14px_30px_-10px_rgba(35,73,54,0.45)] ring-4 ring-[#E8EDDF]/90 transition-colors duration-200 hover:bg-[#234936] sm:bottom-7 sm:right-7 sm:px-5"
     >
       <MessageCircle
         className="h-5 w-5 shrink-0 transition-transform duration-200 group-hover:scale-110"

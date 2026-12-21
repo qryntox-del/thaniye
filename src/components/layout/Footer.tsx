@@ -53,7 +53,7 @@ export const Footer: FC<FooterProps> = ({
               {[...SITE_CONFIG.navigation, {label: "Book an appointment", href: "#appointment"}, {label: "FAQs", href: "#faqs"}].map((item) => (
                 <li key={item.href}>
                   <a
-                    href={item.href}
+                    href={item.href === "#services" ? "/services" : item.href === "#consultants" ? "/consultants" : "/" + item.href}
                     className="inline-block py-1 transition-colors hover:text-[#263326]"
                   >
                     {item.label}

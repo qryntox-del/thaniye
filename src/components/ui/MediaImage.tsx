@@ -3,6 +3,15 @@ import { UserRound, Image as ImageIcon } from 'lucide-react';
 import { markerId, mediaDataUrl, PHOTO_COLLECTION, ASSET_COLLECTION } from '../../admin/mediaSchema';
 import {galleryImageStyle,type GalleryFraming} from '../../admin/galleryFraming';
 
+import { withDeadline } from '../../integrations/publicRequest';
+const pendingAssets = new Map<string, Promise<string>>();
+function loadImage(key: string, gallery: boolean, id: string) {
+  const existing = pendingAssets.get(key);
+  if (existing) return existing;
+  const work = withDeadline(import('../../admin/mediaFirestore').then(m => m.readAsset(gallery ? ASSET_COLLECTION : PHOTO_COLLECTION, id))).then(mediaDataUrl).finally(() => pendingAssets.delete(key));
+  pendingAssets.set(key, work);
+  return work;
+}
 export function MediaImage({ url, galleryId, revision, alt, className='', person=false, framing }: {
   url?: string|null; galleryId?: string; revision?: number; alt: string; className?: string; person?: boolean; framing?: GalleryFraming;
 }) {
@@ -25,8 +34,8 @@ export function MediaImage({ url, galleryId, revision, alt, className='', person
     setFailed(false);
     if(!id||!seen)return;
     let active=true;
-    void import('../../admin/mediaFirestore').then(({readAsset})=>readAsset(galleryId?ASSET_COLLECTION:PHOTO_COLLECTION,id)).then(media=>{
-      if(active)setAsset({key,src:mediaDataUrl(media)});
+    void loadImage(key,Boolean(galleryId),id).then(src=>{
+      if(active)setAsset({key,src});
     }).catch(()=>{if(active)setFailed(true);});
     return()=>{active=false;};
   },[key,id,seen,galleryId]);

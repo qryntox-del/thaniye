@@ -1,0 +1,1 @@
+Patch for uploaded thaniye-latest-source.zip. Back up src before copying. Existing assets, public folder, Firebase rules, admin and env unchanged. Run npm run build and local tests before deployment. Live Firebase and browser tests not performed. Timeouts bound UI wait, not underlying Firestore requests.

@@ -1,0 +1,9 @@
+/* Lightweight, public-site-only motion. */
+.thaniye-cursor-glow{position:fixed;top:0;left:0;width:180px;height:180px;pointer-events:none;z-index:30;border-radius:50%;background:radial-gradient(circle,rgba(166,190,117,.15),transparent 68%);opacity:0;transition:opacity .18s;will-change:transform}
+.thaniye-tap-light{position:fixed;width:64px;height:64px;pointer-events:none;z-index:9999;border-radius:50%;background:radial-gradient(circle,rgba(195,218,149,.45),transparent 72%);animation:thaniye-tap .35s ease-out forwards}
+@keyframes thaniye-tap{from{transform:translate(-50%,-50%) scale(.2);opacity:1}to{transform:translate(-50%,-50%) scale(1.7);opacity:0}}
+.thaniye-page-motion{animation:thaniye-enter .24s ease-out both}
+@keyframes thaniye-enter{from{opacity:.75;transform:translateY(3px)}to{opacity:1;transform:none}}
+.odyssey-shell button:not(:disabled):active,.odyssey-shell a.odyssey-button:active{scale:.98}
+@media(hover:hover) and (pointer:fine){.odyssey-shell .odyssey-button:hover{box-shadow:0 5px 22px rgba(101,115,66,.18)}.odyssey-shell main article{transition:box-shadow .22s ease,border-color .22s ease}.odyssey-shell main article:hover{box-shadow:0 8px 24px rgba(101,115,66,.10)}}
+@media(prefers-reduced-motion:reduce){.thaniye-cursor-glow,.thaniye-tap-light{display:none}.thaniye-page-motion{animation:none}.odyssey-shell button:active,.odyssey-shell a.odyssey-button:active{scale:1}}

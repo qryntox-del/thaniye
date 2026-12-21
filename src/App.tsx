@@ -1,3 +1,8 @@
+import { PremiumMotion } from './components/ui/PremiumMotion';
+import { AppNavigation } from './components/layout/AppNavigation';
+import { InstallThaniye } from './components/ui/InstallThaniye';
+import './app-experience.css';
+import { HomeDiscovery } from './components/sections/HomeDiscovery';
 import { useEffect, useState } from 'react';
 import { MotionConfig } from 'framer-motion';
 import { Footer } from './components/layout/Footer';
@@ -26,9 +31,12 @@ import { usePublicDirectory } from './integrations/usePublicDirectory';
 
 export function App() {
   useOfficialContact();
+  const [path,setPath] = useState(() => window.location.pathname.replace(/\/+$/, '') || '/');
+  useEffect(() => { const sync=()=>setPath(window.location.pathname.replace(/\/+$/, '') || '/'); window.addEventListener('popstate',sync); return ()=>window.removeEventListener('popstate',sync); },[]);
+  const navigate=(next:string)=>{if(path!==next){window.history.pushState(null,'',next);setPath(next);window.scrollTo(0,0);}};
   const { services, consultants, status: directoryStatus } = usePublicDirectory();
   const testimonials = consultationPlatform.getApprovedTestimonials();
-  const {content,gallery,loading:galleryLoading} = usePublicSite();
+  const {content,gallery,loading:galleryLoading} = usePublicSite(!['/services','/consultants'].includes(path));
 
   const [selectedServiceFilter, setSelectedServiceFilter] = useState<
     ServiceId | 'all'
@@ -84,16 +92,23 @@ export function App() {
 
         <Navbar onOpenSupport={() => openSupportFlow(null)} />
 
-        <main id="main-content">
-          <HeroSection summary={content.heroText} onConnectClick={() => openSupportFlow(null)} />
+        <PremiumMotion path={path} />
+        <main id="main-content" className="thaniye-page-motion">
+          {path === '/services' ? (
+            <>
+              <div className="mx-auto max-w-7xl px-6 pb-4 pt-16 text-center">
+                <h1 className="font-serif text-4xl md:text-6xl">
+                  Our Exclusive Services
+                </h1>
+              </div>
 
-          <ServicesSection
-            services={services}
-            onFindConsultant={(serviceId) => openSupportFlow(serviceId)}
-          />
-
-          <AboutSection content={content} />
-
+              <ServicesSection
+                services={services}
+                onFindConsultant={(serviceId) => openSupportFlow(serviceId)}
+              />
+            </>
+          ) : path === '/consultants' ? (
+            <>
           <ConsultantsSection
             consultants={consultants}
             directoryStatus={directoryStatus}
@@ -103,6 +118,13 @@ export function App() {
             onViewProfile={(consultant) => setActiveProfileId(consultant.id)}
           />
 
+            </>
+          ) : (
+            <>
+          <HeroSection summary={content.heroText} onConnectClick={() => openSupportFlow(null)} />
+
+          <AboutSection content={content} />
+          <HomeDiscovery services={services} consultants={consultants} onViewProfile={c => setActiveProfileId(c.id)} />
           <HowItWorksSection />
           <AppointmentSection onOpenSupport={() => openSupportFlow(null)} />
           <GallerySection records={gallery} loading={galleryLoading} />
@@ -111,7 +133,10 @@ export function App() {
           <TestimonialsSection testimonials={testimonials} />
 
           <CtaSection onOpenSupport={() => openSupportFlow(null)} />
-        </main>
+        
+            </>
+          )}
+</main>
 
         <Footer
           services={services}
@@ -126,7 +151,7 @@ export function App() {
           services={services}
           consultants={consultants}
           onClose={() => setSupportModalOpen(false)}
-          onViewProfile={(consultant) => setActiveProfileId(consultant.id)}
+          onViewProfile={(consultant) => { setSupportModalOpen(false); setActiveProfileId(consultant.id); }}
         />
 
         <ConsultantProfileModal
@@ -143,7 +168,9 @@ export function App() {
           onClose={() => setActiveLegalDoc(null)}
         />
 
+        <InstallThaniye />
         <FloatingWhatsAppButton />
+        <AppNavigation path={path} onNavigate={navigate} onSupport={()=>openSupportFlow(null)} />
       </div>
     </MotionConfig>
   );

@@ -1,3 +1,4 @@
+import { withDeadline } from '../integrations/publicRequest';
 import { auth, db } from '../lib/firebase';
 import {
   collection, doc, getDocFromServer, getDocsFromServer, query, where,
@@ -80,8 +81,8 @@ export async function loadPublicDirectory() {
   // The query must match the Firestore rule's published-only condition.
   // A server fetch avoids showing a locally cached profile that was withdrawn.
   const [profileResult, serviceResult] = await Promise.allSettled([
-    getDocsFromServer(query(collection(db, PROFILE_COLLECTION), where('status', '==', 'published'))),
-    getDocsFromServer(collection(db, SERVICE_COLLECTION)),
+    withDeadline(getDocsFromServer(query(collection(db, PROFILE_COLLECTION), where('status', '==', 'published')))),
+    withDeadline(getDocsFromServer(collection(db, SERVICE_COLLECTION)), 4500),
   ]);
   const profiles = [];
   if (profileResult.status === 'fulfilled') {

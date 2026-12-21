@@ -90,7 +90,7 @@ export const Navbar: FC<NavbarProps> = ({ onOpenSupport }) => {
     >
       <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-8 lg:px-10">
         <a
-          href="#home"
+          href="/#home"
           onClick={() => handleNavClick('#home')}
           aria-label="Thaniye Home"
           className="rounded-md focus-visible:outline-offset-4"
@@ -107,7 +107,7 @@ export const Navbar: FC<NavbarProps> = ({ onOpenSupport }) => {
             return (
               <a
                 key={item.href}
-                href={item.href}
+                href={item.href === "#services" ? "/services" : item.href === "#consultants" ? "/consultants" : "/" + item.href}
                 onClick={() => handleNavClick(item.href)}
                 aria-current={isActive ? 'location' : undefined}
                 className={`group relative py-1.5 text-sm font-medium transition-colors duration-200 ${
@@ -205,7 +205,7 @@ export const Navbar: FC<NavbarProps> = ({ onOpenSupport }) => {
                 return (
                   <motion.a
                     key={item.href}
-                    href={item.href}
+                    href={item.href === "#services" ? "/services" : item.href === "#consultants" ? "/consultants" : "/" + item.href}
                     onClick={() => handleNavClick(item.href)}
                     initial={
                       shouldReduceMotion ? undefined : { opacity: 0, x: -8 }

@@ -58,16 +58,7 @@ function SupportConsultantRow({ consultant, service, onViewProfile }: {
       </div>
       <div className="tsf-actions">
         {whatsapp.isReady && whatsapp.deepLinkUrl && (
-          <a href={whatsapp.deepLinkUrl} target="_blank" rel="noopener noreferrer"
-            className="tsf-connect"
-            aria-label={whatsapp.buttonLabel + ' for ' + consultant.fullName}
-            onClick={() => trackEngagementEvent({
-              eventType: 'whatsapp_link_click', serviceId: service.id,
-              consultantId: consultant.id, destinationType: whatsapp.destinationType,
-            })}>
-            <MessageCircle size={17} aria-hidden="true" />
-            {whatsapp.mode === 'official_fallback' ? 'Connect via Thaniye' : 'Connect on WhatsApp'}
-          </a>
+          <button type="button" className="tsf-connect" onClick={()=>onViewProfile(consultant)}>Get support</button>
         )}
         <button type="button" className="tsf-profile-link"
           aria-label={'View profile of ' + consultant.fullName}

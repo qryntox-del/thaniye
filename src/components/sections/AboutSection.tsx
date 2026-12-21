@@ -4,8 +4,8 @@ export const AboutSection = ({content}:{content:SiteContent}) => (
     <div className="odyssey-content-width client-about-grid">
       <div>
         <p className="client-service-category">About THANIYE</p>
-        <h2>Support for every part of life.</h2>
-        <p>{content.aboutText}</p>
+        <h2>What is Thaniye?</h2>
+        <p>Thaniye brings mental health support, financial guidance and lifestyle coaching together in one online wellbeing platform. Connect with professionals and take meaningful steps towards a more balanced life.</p>
       </div>
       <div className="client-mission">
         <h3>Our vision</h3>

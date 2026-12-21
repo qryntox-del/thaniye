@@ -1,0 +1,1 @@
+Cumulative App Experience Pack plus motion. Back up project before extracting. No new dependencies. Run npm run build and test desktop/mobile. No live build verified. Existing loading UI unchanged. Cursor glow uses normal pointer, not a custom cursor.

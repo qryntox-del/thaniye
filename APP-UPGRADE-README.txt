@@ -1,0 +1,1 @@
+Includes previous performance patch. Online-only PWA manifest; installation depends on browser. No service worker or offline caching. Saved profile IDs only, on device. Test build, Firebase, WhatsApp and mobile before deploy. Existing public assets must remain. App icon uses supplied logo artwork. No new dependencies.

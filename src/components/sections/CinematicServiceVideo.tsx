@@ -1,4 +1,4 @@
-﻿import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useReducedMotion } from 'framer-motion';
 import { Pause, Play } from 'lucide-react';
 
@@ -17,6 +17,7 @@ export function CinematicServiceVideo({
   const visible = useRef(false);
   const manualPlay = useRef(false);
   const reduced = useReducedMotion();
+  const [near, setNear] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
 
@@ -25,6 +26,8 @@ export function CinematicServiceVideo({
     const node = host.current;
 
     if (!media || !node) return;
+    const preloadObserver = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setNear(true); preloadObserver.disconnect(); } }, { rootMargin: '240px' });
+    preloadObserver.observe(node);
 
     media.defaultMuted = true;
     media.muted = true;
@@ -68,16 +71,18 @@ export function CinematicServiceVideo({
 
     return () => {
       observer.disconnect();
+      preloadObserver.disconnect();
       media.removeEventListener('canplay', syncPlayback);
       media.removeEventListener('loadeddata', syncPlayback);
       document.removeEventListener('visibilitychange', syncPlayback);
       window.removeEventListener('pageshow', syncPlayback);
     };
-  }, [src, reduced]);
+  }, [src, reduced, near]);
 
   function togglePlayback() {
     const media = video.current;
     if (!media) return;
+    if (!near) { setNear(true); media.src = src; }
 
     if (!media.paused) {
       manualPause.current = true;
@@ -103,13 +108,13 @@ export function CinematicServiceVideo({
 
       <video
         ref={video}
-        src={src}
+        src={near ? src : undefined}
         poster={poster}
         className="service-cinema-video"
         muted
         playsInline
         loop
-        preload="metadata"
+        preload={near ? "metadata" : "none"}
         aria-hidden="true"
         disablePictureInPicture
         disableRemotePlayback

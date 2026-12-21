@@ -1,4 +1,4 @@
-import type { FC } from 'react';
+import { useState, type FC } from 'react';
 import type { DirectoryStatus } from '../../integrations/usePublicDirectory';
 import { MessageCircle, UsersRound } from 'lucide-react';
 import { filterActiveConsultants } from '../../integrations/adminAdapter';
@@ -32,10 +32,17 @@ export const ConsultantsSection: FC<ConsultantsSectionProps> = ({
   onChangeServiceFilter,
   onViewProfile,
 }) => {
+  const [language,setLanguage]=useState('');
+  const [query,setQuery]=useState('');
+  const [experience,setExperience]=useState('');
+  const [savedOnly,setSavedOnly]=useState(false);
+  const [saved,setSaved]=useState<string[]>(()=>{try{const v=JSON.parse(localStorage.getItem('thaniye:saved')||'[]');return Array.isArray(v)?v.filter(x=>typeof x==='string'):[];}catch{return [];}});
+  const toggle=(id:string)=>{const next=saved.includes(id)?saved.filter(x=>x!==id):[...saved,id];setSaved(next);try{localStorage.setItem('thaniye:saved',JSON.stringify(next));}catch{/* storage disabled */}};
+  const languages=[...new Set(consultants.filter(c=>c.isActive).flatMap(c=>c.languages))].sort();
   const filteredConsultants = filterActiveConsultants(
     consultants,
     selectedServiceFilter === 'all' ? undefined : selectedServiceFilter,
-  );
+  ).filter(c=>(!language||c.languages.includes(language))&&(!query||[c.fullName,c.specialization].join(' ').toLowerCase().includes(query.trim().toLowerCase()))&&(!experience||(c.isVerified&&c.experienceYears!=null&&c.experienceYears>=Number(experience)))&&(!savedOnly||saved.includes(c.id)));
 
   const selectedService =
     selectedServiceFilter === 'all'
@@ -105,9 +112,10 @@ export const ConsultantsSection: FC<ConsultantsSectionProps> = ({
           })}
         </div>
 
-        {directoryStatus === 'loading' && <p className="mt-8 text-center text-sm text-[#46513E]" role="status">Checking available consultant profiles…</p>}
+        <div className="th-finder"><h3 className="font-display text-2xl">Find your consultant</h3><p className="text-sm mt-2 mb-4">Choose a service above and narrow your results below.</p><div className="grid gap-3 sm:grid-cols-3"><label>Search name or specialization<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search experts"/></label><label>Language<select value={language} onChange={e=>setLanguage(e.target.value)}><option value="">Any language</option>{languages.map(l=><option key={l}>{l}</option>)}</select></label><label>Verified experience<select value={experience} onChange={e=>setExperience(e.target.value)}><option value="">Any experience</option><option value="3">3+ years</option><option value="5">5+ years</option><option value="10">10+ years</option></select></label></div><div className="flex flex-wrap gap-3 mt-4 items-center"><button className="th-save" aria-pressed={savedOnly} onClick={()=>setSavedOnly(!savedOnly)}>{savedOnly?'Show all profiles':'Saved profiles'}</button><button className="th-save" onClick={()=>{setQuery('');setLanguage('');setExperience('');setSavedOnly(false);onChangeServiceFilter('all')}}>Reset filters</button><span role="status" className="text-sm">{directoryStatus==='ready'?`${filteredConsultants.length} matching profiles`:''}</span></div></div>
+        {directoryStatus === 'loading'  && <p className="mt-8 text-center text-sm text-[#46513E]" role="status">Checking available consultant profiles…</p>}
         {directoryStatus !== 'loading' && (filteredConsultants.length > 0 ? (
-          <StaggerContainer className="mt-12 grid gap-6 md:grid-cols-2">
+          <StaggerContainer className="mt-12 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
             {filteredConsultants.map((consultant) => (
               <StaggerItem key={consultant.id}>
                 <ConsultantCard
@@ -120,6 +128,7 @@ export const ConsultantsSection: FC<ConsultantsSectionProps> = ({
                   }
                   onViewProfile={onViewProfile}
                 />
+                <button type="button" className="th-save mt-2 w-full" aria-pressed={saved.includes(consultant.id)} onClick={()=>toggle(consultant.id)}>{saved.includes(consultant.id)?'Remove saved profile':'Save profile'}</button>
               </StaggerItem>
             ))}
           </StaggerContainer>

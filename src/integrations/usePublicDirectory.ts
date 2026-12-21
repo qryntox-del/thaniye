@@ -11,6 +11,11 @@ interface DirectoryState {
 const fallback = (status: DirectoryStatus): DirectoryState => ({
   consultants: [], services: SERVICES_DATA, status,
 });
+let pending: Promise<DirectoryState> | undefined;
+function requestDirectory() {
+  if (!pending) pending = import('../admin/directoryFirestore').then(m => m.loadPublicDirectory()).finally(() => { pending = undefined; });
+  return pending;
+}
 export function usePublicDirectory(): DirectoryState {
   const [state, setState] = useState<DirectoryState>(() => fallback('loading'));
   useEffect(() => {
@@ -22,17 +27,19 @@ export function usePublicDirectory(): DirectoryState {
     }
     let active = true;
     let generation = 0;
+    let lastStart = 0;
     async function refresh() {
+      if (Date.now() - lastStart < 3000) return;
+      lastStart = Date.now();
       const token = ++generation;
       try {
-        const { loadPublicDirectory } = await import('../admin/directoryFirestore');
-        const data = await loadPublicDirectory();
+        const data = await requestDirectory();
         if (active && token === generation) setState(data);
       } catch {
         if (active && token === generation) setState(fallback('unavailable'));
       }
     }
-    const offline = () => { generation++; setState(fallback('unavailable')); };
+    const offline = () => { generation++; lastStart = 0; setState(fallback('unavailable')); };
     void refresh();
     window.addEventListener('focus', refresh);
     window.addEventListener('online', refresh);
