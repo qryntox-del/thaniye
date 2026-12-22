@@ -1,8 +1,9 @@
 import { getApps, initializeApp } from 'firebase/app';
-import { initializeAuth, browserSessionPersistence, inMemoryPersistence, signInAnonymously, type User } from 'firebase/auth';
+import { initializeAuth, browserLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, signInAnonymously, type Auth, type User } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, runTransaction, serverTimestamp, collection, setDoc, writeBatch } from 'firebase/firestore';
 import { configureAppCheck } from '../lib/firebaseAppCheck';
 import type { ServiceId } from '../types/consultation';
+import {remembersDevice,setRememberDevice,clearRememberDevice} from './rememberDevice';
 
 export const CUSTOMERS = 'thaniye_customers';
 export const REQUESTS = 'thaniye_support_requests';
@@ -24,15 +25,42 @@ async function connect() {
   const { default: base } = await import('../lib/firebase');
   const app = getApps().find(a => a.name === 'thaniye-customer-v8') ?? initializeApp(base.options, 'thaniye-customer-v8');
   configureAppCheck(app);
-  // Avoid the default IndexedDB and redirect-iframe initialization on mobile.
-  // Session storage is preferred; if the browser blocks it, the authenticated
-  // session is held only in memory. No local or unverified customer profile.
-  const auth = initializeAuth(app, { persistence: [browserSessionPersistence, inMemoryPersistence] });
+  // Keep the named customer app separate from memory-only administrator auth.
+  // An earlier session-only customer is not silently migrated to durable storage.
+  // Only an explicit private-device preference lets Firebase restore LOCAL auth.
+  const persistence=remembersDevice()
+    ? [browserLocalPersistence,browserSessionPersistence,inMemoryPersistence]
+    : [browserSessionPersistence,inMemoryPersistence];
+  const auth = initializeAuth(app, { persistence });
   return { auth, db: getFirestore(app) };
 }
 export function customerServices() {
   if (!connection) connection = timed(connect(), 10000, 'Could not connect to Thaniye. Check your connection and retry.').catch(error => { connection = undefined; throw error; });
   return connection;
+}
+async function chooseCustomerPersistence(auth:Auth,remember:boolean):Promise<boolean>{
+  if(remember){
+    try{
+      setRememberDevice();
+      await setPersistence(auth,browserLocalPersistence);
+      return true;
+    }catch{
+      clearRememberDevice();
+    }
+  }
+  // A shared device, or blocked local storage: stay session-only if available,
+  // with an in-memory fallback. Never store a custom UID or profile as a login.
+  clearRememberDevice();
+  try{await setPersistence(auth,browserSessionPersistence);}
+  catch{await setPersistence(auth,inMemoryPersistence);}
+  return false;
+}
+export async function keepCustomerSignedIn(uid:string):Promise<boolean>{
+  const {auth}=await customerServices();
+  await auth.authStateReady();
+  const user=auth.currentUser;
+  if(!user||user.uid!==uid||!user.isAnonymous)throw new Error('Sign in to your own account first.');
+  return chooseCustomerPersistence(auth,true);
 }
 export function normalizePhone(raw: string) {
   const value = raw.trim().replace(/[\s()-]/g, '');
@@ -55,7 +83,7 @@ export async function readCustomer(user: User) {
   if (!profile || snap.data().consentVersion !== 'customer-v2') throw new Error('Customer profile needs administrator review.');
   return profile;
 }
-export async function saveCustomer(nameInput: string, phoneInput: string, gender: Gender, onStage: (stage:string)=>void = ()=>{}): Promise<{user:User;profile:CustomerProfile}> {
+export async function saveCustomer(nameInput: string, phoneInput: string, gender: Gender, onStage: (stage:string)=>void = ()=>{}, remember=false): Promise<{user:User;profile:CustomerProfile}> {
   const name = nameInput.trim();
   const phone=normalizePhone(phoneInput);
   if (!name || name.length > 80 || !Object.hasOwn(genderLabels, gender)) throw new Error('Check your name, mobile and gender.');
@@ -81,6 +109,9 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
     }
     else transaction.set(ref, { ...data, createdAt: serverTimestamp() });
   }),20000,'The database did not confirm the save. Check your connection and V8 Firestore rules, then retry with the same details.');
+  if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
+  await chooseCustomerPersistence(auth,remember);
+  if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
   return {user,profile};
 }
 export async function createSupportRequest(profile: CustomerProfile, serviceId: ServiceId, consultantId: string | null, requirement: string, requestId?: string) {

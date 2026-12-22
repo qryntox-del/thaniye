@@ -102,12 +102,12 @@ export function App() {
   const [request,setRequest] = useState<Extract<Intent,{kind:'request'}>|null>(null);
   const [thankYou,setThankYou]=useState<{uid:string;reference:string}|null>(null);
   useEffect(()=>{
-    if (['/','/services','/consultants'].includes(path) && !initialLoginShown && customer.ready && new URLSearchParams(location.search).get('thaniye-admin') !== '1') {
+    if (['/','/services','/consultants'].includes(path) && !initialLoginShown && customer.ready && !customer.error && new URLSearchParams(location.search).get('thaniye-admin') !== '1') {
       setInitialLoginShown(true);
       // Do not prompt again after a saved profile has been restored.
       if (!customer.profile && !pending) setLoginOpen(true);
     }
-  },[path,customer.ready,customer.profile,initialLoginShown,pending]);
+  },[path,customer.ready,customer.profile,customer.error,initialLoginShown,pending]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const profileUid=customer.profile?.uid;
   useEffect(()=>{

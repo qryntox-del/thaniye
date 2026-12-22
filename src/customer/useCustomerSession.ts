@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User, type Auth } from 'firebase/auth';
 import { customerServices, readCustomer, customerError, type CustomerProfile } from './customerStore';
+import {clearRememberDevice} from './rememberDevice';
 
 export function useCustomerSession() {
   const [state, setState] = useState<{ ready: boolean; user: User | null; profile: CustomerProfile | null; error: string }>({ready:false,user:null,profile:null,error:''});
@@ -43,6 +44,6 @@ export function useCustomerSession() {
   }, []);
   return { ...state,
     accept: (user: User, profile: CustomerProfile) => setState({ready:true,user,profile,error:''}),
-    logout: async () => { const {auth} = await customerServices(); await signOut(auth); setState({ready:true,user:null,profile:null,error:''}); }
+    logout: async () => { const {auth} = await customerServices(); await signOut(auth); clearRememberDevice(); setState({ready:true,user:null,profile:null,error:''}); }
   };
 }
