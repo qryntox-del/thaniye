@@ -43,3 +43,12 @@
 /* Short customer name, constrained so mobile navigation stays compact. */
 .tc-nav-name{overflow:hidden;text-overflow:ellipsis;max-width:13ch;display:block;white-space:nowrap}
 @media(max-width:767px){.tc-nav-name{max-width:10ch}}
+/* A quiet, original success moment, respecting reduced motion. */
+.tc-thanks-celebration{position:relative;display:grid;place-items:center;background:radial-gradient(circle,#edf2df 0%,#fdfdf8 65%);border-radius:20px;min-height:112px;color:#657342;overflow:hidden}
+.tc-thanks-celebration>svg:not(.tc-thanks-spark){animation:tc-thanks-in .45s ease-out both}
+.tc-thanks-spark{position:absolute;color:#b0a15c;animation:tc-thanks-spark .7s .15s ease-out both}.tc-thanks-spark-left{left:22%;top:22%}.tc-thanks-spark-right{right:22%;bottom:20%}
+.tc-thanks-copy{display:grid;gap:7px;text-align:center;color:#52604f;font-size:14px;line-height:1.5}.tc-thanks-copy strong{color:#263326;font-size:16px}
+.tc-sound-button{display:flex;justify-content:center;align-items:center;gap:6px;text-decoration:none}
+@keyframes tc-thanks-in{from{opacity:0;transform:scale(.72)}to{opacity:1;transform:scale(1)}}
+@keyframes tc-thanks-spark{from{transform:scale(.3);opacity:0}to{transform:scale(1);opacity:1}}
+@media(prefers-reduced-motion:reduce){.tc-thanks-celebration svg{animation:none!important}}

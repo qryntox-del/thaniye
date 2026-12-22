@@ -3,10 +3,11 @@ import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, q
 import { RefreshCw, Search } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { requireAdmin } from './directoryFirestore';
-import { CUSTOMERS, REQUESTS, parseCustomer, genderLabels, customerError, type CustomerProfile, type RequestStatus } from '../customer/customerStore';
+import { CUSTOMERS, REQUESTS, parseCustomer, genderLabels, customerError, normalizePhone, type CustomerProfile, type RequestStatus } from '../customer/customerStore';
 import { SERVICES_DATA } from '../data/services';
 import type { ProfileRecord } from './directorySchema';
 import './customer-records.css';
+import {AdminPhoneHistory} from './AdminPhoneHistory';
 
 const statuses:Record<RequestStatus,string>={awaiting_confirmation:'Awaiting WhatsApp confirmation',received:'Received',resolved:'Resolved',cancelled:'Cancelled'};
 type Row={id:string;data:Record<string,unknown>;customer:CustomerProfile|null};
@@ -15,6 +16,7 @@ const string=(value:unknown)=>typeof value==='string'?value:'';
 export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';profiles:ProfileRecord[]}) {
   const [rows,setRows]=useState<Row[]>([]);
   const [search,setSearch]=useState('');
+  const [phoneHistory,setPhoneHistory]=useState<{phone:string;uid?:string}|null>(null);
   const [status,setStatus]=useState('all');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
@@ -24,6 +26,10 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
   const cursor=useRef<QueryDocumentSnapshot|null>(null);
   const generation=useRef(0);
   const customers=mode==='customers';
+  function findNumberHistory(){
+    try{setPhoneHistory({phone:normalizePhone(search)});setError('');}
+    catch{setError('Enter a valid mobile number, including country code if outside India.');}
+  }
   const collectionName=customers?CUSTOMERS:REQUESTS;
   async function load(append=false) {
     const token=++generation.current;
@@ -83,13 +89,26 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
   const filtered=rows.filter(r=>(customers||status==='all'||r.data.status===status)&&
     [r.id,r.customer?.name,r.customer?.phone,r.customer?.careId,serviceLabel(r.data.serviceId),consultantLabel(r.data.consultantId)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   return <section className="tf-panel tc-admin-records">
-    <div className="tf-top"><div><h2>{customers?'Registered customers':'Customer support requests'}</h2><p>{customers?'Customer profiles and their Care IDs. New mobile numbers are self-reported, not verified.':'Requests are saved before handoff. Mark Received only after the message arrives in the official WhatsApp inbox.'}</p></div><button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void load()}><RefreshCw size={16}/> Refresh</button></div>
+    <div className="tf-top"><div><h2>{customers?'Customer Details':'Customer support requests'}</h2><p>{customers?'Customer profiles and their Care IDs. New mobile numbers are self-reported, not verified.':'Requests are saved before handoff. Mark Received only after the message arrives in the official WhatsApp inbox.'}</p></div><button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void load()}><RefreshCw size={16}/> Refresh</button></div>
     <div className="tf-filter-row"><label><span><Search size={15}/> Search loaded records</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name, mobile, reference or Care ID"/></label>{!customers&&<label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label>}</div>
+    {customers&&<button type="button" className="tf-secondary" disabled={!search.trim()} onClick={findNumberHistory}><Search size={15}/> Find number history</button>}
+    {phoneHistory&&<AdminPhoneHistory key={phoneHistory.phone+':'+(phoneHistory.uid??'')} phone={phoneHistory.phone} initialUid={phoneHistory.uid} onClose={()=>setPhoneHistory(null)}/>}
     {!customers&&<button type="button" className="tf-secondary" disabled={busy||!!saving||!search.trim()} onClick={()=>void findReference()}><Search size={15}/> Find exact reference</button>}
     {error&&<p className="tf-message tf-alert" role="alert">{error}</p>}
     <p className="tc-admin-count" role="status">{busy?'Loading records…':filtered.length+' shown · '+rows.length+' loaded'}</p>
-    <div className="tc-admin-table-wrap"><table className="tc-admin-table"><thead><tr><th>Customer / Care ID</th><th>Mobile · Gender</th>{customers?<><th>Joined</th><th>Last profile save</th></>:<><th>Service / consultant</th><th>Enquiry</th><th>Created / reference</th><th>Status</th></>}</tr></thead><tbody>
-      {filtered.map(row=><tr key={row.id}><td><strong>{row.customer?.name??'Unavailable'}</strong><small>{row.customer?.careId??('TH-'+string(row.data.uid))}</small></td><td>{row.customer?.phone??'—'}<small>{row.customer?genderLabels[row.customer.gender]:'—'}</small>{customers&&<small>{row.data.consentVersion==='customer-v2'?'Unverified mobile':'Legacy profile'}</small>}</td>
+    <div className="tc-admin-table-wrap"><table className="tc-admin-table"><thead><tr><th>Customer / Care ID</th><th>Customer details</th>{customers?<><th>Joined</th><th>Last profile save</th></>:<><th>Service / consultant</th><th>Enquiry</th><th>Created / reference</th><th>Status</th></>}</tr></thead><tbody>
+      {filtered.map(row=><tr key={row.id}><td><strong>{row.customer?.name??'Unavailable'}</strong><small>{row.customer?.careId??('TH-'+string(row.data.uid))}</small></td><td>{row.customer?<details className="tc-admin-disclosure">
+        <summary>View details</summary>
+        <dl>
+          <div><dt>Full name</dt><dd>{row.customer.name}</dd></div>
+          <div><dt>Mobile (unverified)</dt><dd>{row.customer.phone}</dd></div>
+          <div><dt>Gender</dt><dd>{genderLabels[row.customer.gender]}</dd></div>
+          <div><dt>Care ID</dt><dd>{row.customer.careId}</dd></div>
+          {customers&&<><div><dt>Joined</dt><dd>{dateLabel(row.data.createdAt)}</dd></div><div><dt>Last saved</dt><dd>{dateLabel(row.data.lastLoginAt)}</dd></div><div><dt>Consent</dt><dd>{row.data.consentVersion==='customer-v2'?'Recorded':'Legacy profile'}</dd></div></>}
+          {!customers&&<div><dt>Request reference</dt><dd>{row.id}</dd></div>}
+        </dl>
+      </details>:<small>Details unavailable</small>}
+      {row.customer&&<button type="button" className="tf-secondary tc-admin-history-button" onClick={()=>setPhoneHistory({phone:row.customer!.phone,uid:row.customer!.uid})}>View history</button>}</td>
         {customers?<><td>{dateLabel(row.data.createdAt)}</td><td>{dateLabel(row.data.lastLoginAt)}</td></>:<><td><strong>{serviceLabel(row.data.serviceId)}</strong><small>{consultantLabel(row.data.consultantId)}</small></td><td>{string(row.data.requirement)||'—'}</td><td>{dateLabel(row.data.createdAt)}<small>{row.id}</small></td>
           <td><div className="tc-admin-status">{statuses[row.data.status as RequestStatus]??'Unknown'}</div><select aria-label={'Status for '+row.id} value={drafts[row.id]??string(row.data.status)} disabled={!!saving||busy} onChange={e=>setDrafts(old=>({...old,[row.id]:e.target.value as RequestStatus}))}>{Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button type="button" className="tf-secondary" disabled={!drafts[row.id]||drafts[row.id]===row.data.status||!!saving||busy} onClick={()=>void changeStatus(row.id,drafts[row.id])}>{saving===row.id?'Saving…':'Save status'}</button></td></>}
       </tr>)}

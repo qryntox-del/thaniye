@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { withDeadline } from './publicRequest';
 import { SERVICES_DATA } from '../data/services';
 import type { ConsultantProfile, ServiceItem } from '../types/consultation';
 
@@ -13,7 +14,7 @@ const fallback = (status: DirectoryStatus): DirectoryState => ({
 });
 let pending: Promise<DirectoryState> | undefined;
 function requestDirectory() {
-  if (!pending) pending = import('../admin/directoryFirestore').then(m => m.loadPublicDirectory()).finally(() => { pending = undefined; });
+  if (!pending) pending = withDeadline(import('../admin/directoryFirestore').then(m => m.loadPublicDirectory()),15000).finally(() => { pending = undefined; });
   return pending;
 }
 export function usePublicDirectory(): DirectoryState {
@@ -28,8 +29,8 @@ export function usePublicDirectory(): DirectoryState {
     let active = true;
     let generation = 0;
     let lastStart = 0;
-    async function refresh() {
-      if (document.hidden || Date.now() - lastStart < 10000) return;
+    async function refresh(force = false) {
+      if (!force && (document.hidden || Date.now() - lastStart < 15000)) return;
       lastStart = Date.now();
       const token = ++generation;
       try {
@@ -40,21 +41,22 @@ export function usePublicDirectory(): DirectoryState {
       }
     }
     const offline = () => { generation++; lastStart = 0; setState(fallback('unavailable')); };
-    void refresh();
-    window.addEventListener('focus', refresh);
-    document.addEventListener('visibilitychange', refresh);
-    window.addEventListener('online', refresh);
+    const refreshVisible=()=>{void refresh();};
+    void refresh(true);
+    window.addEventListener('focus', refreshVisible);
+    document.addEventListener('visibilitychange', refreshVisible);
+    window.addEventListener('online', refreshVisible);
     window.addEventListener('offline', offline);
     // Refresh periodically without a persistent listener; withdrawn records
     // disappear on refresh/focus or within this interval while connected.
-    const interval = window.setInterval(refresh, 60000);
+    const interval = window.setInterval(refreshVisible, 60000);
     return () => {
       active = false;
       generation++;
       clearInterval(interval);
-      window.removeEventListener('focus', refresh);
-      document.removeEventListener('visibilitychange', refresh);
-      window.removeEventListener('online', refresh);
+      window.removeEventListener('focus', refreshVisible);
+      document.removeEventListener('visibilitychange', refreshVisible);
+      window.removeEventListener('online', refreshVisible);
       window.removeEventListener('offline', offline);
     };
   }, []);

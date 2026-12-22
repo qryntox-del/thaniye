@@ -1,5 +1,5 @@
 import { getApps, initializeApp } from 'firebase/app';
-import { getAuth, setPersistence, browserSessionPersistence, signInAnonymously, type User } from 'firebase/auth';
+import { initializeAuth, browserSessionPersistence, inMemoryPersistence, signInAnonymously, type User } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, runTransaction, serverTimestamp, collection, setDoc, writeBatch } from 'firebase/firestore';
 import { configureAppCheck } from '../lib/firebaseAppCheck';
 import type { ServiceId } from '../types/consultation';
@@ -24,12 +24,14 @@ async function connect() {
   const { default: base } = await import('../lib/firebase');
   const app = getApps().find(a => a.name === 'thaniye-customer-v8') ?? initializeApp(base.options, 'thaniye-customer-v8');
   configureAppCheck(app);
-  const auth = getAuth(app);
-  await setPersistence(auth, browserSessionPersistence);
+  // Avoid the default IndexedDB and redirect-iframe initialization on mobile.
+  // Session storage is preferred; if the browser blocks it, the authenticated
+  // session is held only in memory. No local or unverified customer profile.
+  const auth = initializeAuth(app, { persistence: [browserSessionPersistence, inMemoryPersistence] });
   return { auth, db: getFirestore(app) };
 }
 export function customerServices() {
-  if (!connection) connection = connect().catch(error => { connection = undefined; throw error; });
+  if (!connection) connection = timed(connect(), 10000, 'Could not connect to Thaniye. Check your connection and retry.').catch(error => { connection = undefined; throw error; });
   return connection;
 }
 export function normalizePhone(raw: string) {
@@ -46,7 +48,7 @@ export function parseCustomer(uid: string, data: Record<string, unknown>): Custo
 export async function readCustomer(user: User) {
   if (!user.isAnonymous) throw new Error('A private customer session is required.');
   const { db, auth } = await customerServices();
-  const snap = await getDocFromServer(doc(db, CUSTOMERS, user.uid));
+  const snap = await timed(getDocFromServer(doc(db, CUSTOMERS, user.uid)), 12000, 'Your saved profile could not be loaded in time. Please retry your connection.');
   if (auth.currentUser?.uid !== user.uid) throw new Error('Session changed.');
   if (!snap.exists()) return null;
   const profile = parseCustomer(user.uid, snap.data());
@@ -86,7 +88,7 @@ export async function createSupportRequest(profile: CustomerProfile, serviceId: 
   if (auth.currentUser?.uid !== profile.uid || !auth.currentUser?.isAnonymous) throw new Error('Please log in again.');
   const ref = requestId ? doc(db, REQUESTS, requestId) : doc(collection(db, REQUESTS));
   const data = { uid: profile.uid, serviceId, consultantId, requirement: requirement.trim(),
-    status: 'awaiting_confirmation', consentVersion: 'support-v1', createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    status: 'awaiting_confirmation', consentVersion: 'support-v2', createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
   // Enable ONLY after compatibility rules have passed staging tests.
   if (import.meta.env.VITE_FIREBASE_REQUEST_GUARD === 'true') {
     const batch = writeBatch(db);

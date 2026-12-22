@@ -30,7 +30,7 @@ function loadImage(key: string, gallery: boolean, id: string, cache: boolean) {
   }
   const existing = pendingAssets.get(key);
   if (existing) return existing;
-  const work = withDeadline(import('../../admin/mediaFirestore').then(m => m.readAsset(gallery ? ASSET_COLLECTION : PHOTO_COLLECTION, id))).then(mediaDataUrl).then(src => {if (cache) remember(key,src);return src;}).finally(() => pendingAssets.delete(key));
+  const work = withDeadline(import('../../admin/mediaFirestore').then(m => m.readAsset(gallery ? ASSET_COLLECTION : PHOTO_COLLECTION, id)),15000).then(mediaDataUrl).then(src => {if (cache) remember(key,src);return src;}).finally(() => pendingAssets.delete(key));
   pendingAssets.set(key, work);
   return work;
 }

@@ -35,7 +35,7 @@ function GalleryLightbox({record,onClose}:{record:GalleryRecord;onClose:()=>void
   </dialog>;
 }
 
-export function GallerySection({records,loading}:{records:GalleryRecord[];loading:boolean}){
+export function GallerySection({records,loading,error,onRetry}:{records:GalleryRecord[];loading:boolean;error?:string;onRetry?:()=>void}){
   const photos=records.filter(record=>record.kind==='photo');
   const documents=records.filter(record=>record.kind==='pdf');
   const [selected,setSelected]=useState<string|null>(null);
@@ -46,7 +46,8 @@ export function GallerySection({records,loading}:{records:GalleryRecord[];loadin
       <div className="odyssey-content-width">
         <div className="client-section-intro gallery-intro"><h2 id="gallery-heading">Gallery</h2></div>
         {loading&&photos.length===0&&<p className="site-gallery-empty" role="status">Loading gallery…</p>}
-        {!loading&&photos.length===0&&<div className="site-gallery-empty"><Image size={26} aria-hidden="true"/><p>No photos yet.</p></div>}
+        {!loading&&error&&<div className="site-gallery-empty" role="status"><p>{error}</p>{onRetry&&<button type="button" className="site-document-link" onClick={onRetry}>Try again</button>}</div>}
+        {!loading&&!error&&photos.length===0&&<div className="site-gallery-empty"><Image size={26} aria-hidden="true"/><p>No photos yet.</p></div>}
         <div className="gallery-mosaic" aria-label="Gallery photos">
           {Array.from({length:Math.ceil(photos.length/3)},(_,groupIndex)=>{
             const group=photos.slice(groupIndex*3,groupIndex*3+3);

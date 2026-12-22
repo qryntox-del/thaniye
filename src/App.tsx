@@ -34,6 +34,8 @@ import { useCustomerSession } from './customer/useCustomerSession';
 import { CustomerLoginModal } from './customer/CustomerLoginModal';
 import { CustomerDialog } from './customer/CustomerDialog';
 import { CustomerRequestModal } from './customer/CustomerRequestModal';
+import { CustomerThankYou } from './customer/CustomerThankYou';
+import { consumeWhatsAppHandoff, clearWhatsAppHandoff, playThankYouSound } from './customer/whatsappHandoff';
 import './customer/customer.css';
 
 type Intent = {kind:'dashboard'} | {kind:'support';serviceId:ServiceId|null} |
@@ -82,7 +84,7 @@ export function App() {
   };
   const { services, consultants, status: directoryStatus } = usePublicDirectory();
   const testimonials = consultationPlatform.getApprovedTestimonials();
-  const {content,gallery,loading:galleryLoading} = usePublicSite(path === '/');
+  const {content,gallery,loading:galleryLoading,galleryError,retryGallery} = usePublicSite(path === '/');
 
   const [selectedServiceFilter, setSelectedServiceFilter] = useState<
     ServiceId | 'all'
@@ -98,6 +100,7 @@ export function App() {
   const [profileFromSupport,setProfileFromSupport] = useState(false);
   const [profileServiceId,setProfileServiceId] = useState<ServiceId|null>(null);
   const [request,setRequest] = useState<Extract<Intent,{kind:'request'}>|null>(null);
+  const [thankYou,setThankYou]=useState<{uid:string;reference:string}|null>(null);
   useEffect(()=>{
     if (['/','/services','/consultants'].includes(path) && !initialLoginShown && customer.ready && new URLSearchParams(location.search).get('thaniye-admin') !== '1') {
       setInitialLoginShown(true);
@@ -106,6 +109,32 @@ export function App() {
     }
   },[path,customer.ready,customer.profile,initialLoginShown,pending]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
+  const profileUid=customer.profile?.uid;
+  useEffect(()=>{
+    if(!profileUid)return;
+    let away=false;
+    const returned=(initial=false)=>{
+      if(document.hidden){away=true;return;}
+      if(!initial&&!away)return;
+      away=false;
+      const handoff=consumeWhatsAppHandoff(profileUid);
+      if(!handoff)return;
+      // This confirms the already-saved request, not WhatsApp delivery.
+      setPending(null);setRequest(null);setSupportOpen(false);setActiveProfileId(null);
+      setLoginOpen(false);setAccountMode(false);
+      setThankYou({uid:profileUid,reference:handoff.reference});
+      playThankYouSound();
+    };
+    const leave=()=>{away=true;};
+    const focus=()=>returned();
+    const visibility=()=>{if(document.hidden)leave();else returned();};
+    const pageShow=(event:PageTransitionEvent)=>returned(event.persisted);
+    returned(true);
+    window.addEventListener('blur',leave);window.addEventListener('focus',focus);
+    window.addEventListener('pagehide',leave);window.addEventListener('pageshow',pageShow);
+    document.addEventListener('visibilitychange',visibility);
+    return()=>{window.removeEventListener('blur',leave);window.removeEventListener('focus',focus);window.removeEventListener('pagehide',leave);window.removeEventListener('pageshow',pageShow);document.removeEventListener('visibilitychange',visibility);};
+  },[profileUid]);
   const activeProfile = consultants.find(consultant => consultant.id === activeProfileId) ?? null;
   useEffect(() => {
     if (activeProfileId && !activeProfile && directoryStatus === 'ready') {
@@ -157,6 +186,7 @@ export function App() {
   // A saved server-side profile is the only login gate. No page-local
   // "continued" flag: that flag was lost on every full page reload.
   const openIntent = (intent:Intent) => {
+    setThankYou(null);
     setActiveProfileId(null);
     setRequest(null);
     setSupportOpen(false);
@@ -275,7 +305,7 @@ export function App() {
           <HomeDiscovery services={services} consultants={consultants} onViewProfile={c => openPublicProfile(c)} />
           <HowItWorksSection />
           <AppointmentSection onOpenSupport={() => openSupportFlow(null)} />
-          <GallerySection records={gallery} loading={galleryLoading} />
+          <GallerySection records={gallery} loading={galleryLoading} error={galleryError} onRetry={retryGallery} />
           <FaqSection />
 
           <TestimonialsSection testimonials={testimonials} />
@@ -330,12 +360,15 @@ export function App() {
         {pending && !customer.ready && !loginOpen && <CustomerDialog title="Checking your session" description="Restoring your Thaniye account…" onClose={()=>setPending(null)}><p className="tc-note" role="status">Please wait a moment.</p></CustomerDialog>}
         {loginOpen && customer.ready && customer.user && !customer.profile && customer.error
           ? <CustomerDialog title="Could not restore your account" description="Your saved details could not be loaded. Please retry your connection." onClose={closeLogin}><p className="tc-error" role="alert">{customer.error}</p><button className="tc-primary" type="button" onClick={()=>location.reload()}>Retry session</button></CustomerDialog>
-          : loginOpen && <CustomerLoginModal key={accountMode?'dashboard':'login'} profile={customer.profile} dashboard={accountMode} onClose={closeLogin}
-          onComplete={customer.accept} onLogout={async()=>{await customer.logout();setSupportOpen(false);setRequest(null);setActiveProfileId(null);setPending(null);setAccountMode(false);setLoginOpen(false);}}/>}
+          : loginOpen && <CustomerLoginModal key={accountMode?'dashboard':'login'} profile={customer.profile} dashboard={accountMode} sessionError={customer.error} onClose={closeLogin}
+          onComplete={customer.accept} onLogout={async()=>{await customer.logout();clearWhatsAppHandoff();setThankYou(null);setSupportOpen(false);setRequest(null);setActiveProfileId(null);setPending(null);setAccountMode(false);setLoginOpen(false);}}/>}
         {request && customer.ready && customer.profile && !loginOpen &&
           <CustomerRequestModal key={(request.serviceId??'all')+':'+(request.consultantId??'team')} profile={customer.profile}
             services={services} consultants={consultants} initialServiceId={request.serviceId} initialConsultantId={request.consultantId}
             initialTopic={request.serviceId===heroServiceId?heroTopic:null} onBack={backFromRequest} onClose={()=>setRequest(null)}/>}
+        {thankYou&&customer.ready&&customer.profile?.uid===thankYou.uid&&!loginOpen&&
+          <CustomerThankYou reference={thankYou.reference} onClose={()=>setThankYou(null)}
+            onDashboard={()=>{setThankYou(null);openDashboard();}}/>}
         <FloatingWhatsAppButton onOpenSupport={()=>openSupportFlow(null)} />
         <AppNavigation path={path} onNavigate={navigate} onDashboard={openDashboard} />
       </div>

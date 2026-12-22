@@ -4,28 +4,50 @@ import {DEFAULT_SITE,type GalleryRecord,type SiteContent} from '../admin/mediaSc
 export function usePublicSite(includeGallery = true){
   const [content,setContent]=useState<SiteContent>(DEFAULT_SITE);
   const [gallery,setGallery]=useState<GalleryRecord[]>([]);
-  const [loading,setLoading]=useState(true);
+  const [loading,setLoading]=useState(includeGallery);
+  const [galleryError,setGalleryError]=useState('');
+  const [retry,setRetry]=useState(0);
   useEffect(()=>{
     if(new URLSearchParams(location.search).get('thaniye-admin')==='1')return;
-    if(!import.meta.env.VITE_FIREBASE_API_KEY||!import.meta.env.VITE_FIREBASE_PROJECT_ID){setLoading(false);return;}
+    if(!import.meta.env.VITE_FIREBASE_API_KEY||!import.meta.env.VITE_FIREBASE_PROJECT_ID){
+      setGalleryError(includeGallery?'Gallery is currently unavailable.':'');setLoading(false);return;
+    }
     let active=true;let generation=0;let lastStart=0;
-    const refresh=async()=>{
-      if(document.hidden||Date.now()-lastStart<10000)return;lastStart=Date.now();
+    const failure="Gallery couldn't load. Check your connection and try again.";
+    const refresh=async(force=false)=>{
+      // The initial request must run even when a mobile browser starts hidden.
+      if(!force&&(document.hidden||Date.now()-lastStart<15000))return;
+      lastStart=Date.now();
       const g=++generation;
+      const current=()=>active&&g===generation;
+      setGalleryError('');
+      setLoading(includeGallery);
+      const module=import('../admin/mediaFirestore');
+      // Bound the import and the server reads, independently.
+      void withDeadline(module.then(m=>m.getSiteContent()),15000)
+        .then(site=>{if(current())setContent(site.content);})
+        .catch(()=>{if(current())setContent(DEFAULT_SITE);});
+      if(!includeGallery){setGallery([]);return;}
       try{
-        const {getSiteContent,listGallery}=await import('../admin/mediaFirestore');
-        if(!active||g!==generation)return;
-        const [site,media]=await Promise.allSettled([withDeadline(getSiteContent()),includeGallery?withDeadline(listGallery()):Promise.resolve([] as GalleryRecord[])]);
-        if(!active||g!==generation)return;
-        setContent(site.status==='fulfilled'?site.value.content:DEFAULT_SITE);
-        setGallery(media.status==='fulfilled'?media.value:[]);
-      }catch{if(active&&g===generation){setContent(DEFAULT_SITE);setGallery([]);}}
-      finally{if(active&&g===generation)setLoading(false);}
+        const media=await withDeadline(module.then(m=>m.listGallery()),15000);
+        if(current())setGallery(media);
+      }catch{
+        if(current()){setGallery([]);setGalleryError(failure);}
+      }finally{
+        if(current())setLoading(false);
+      }
     };
-    const offline=()=>{generation++;lastStart=0;setGallery([]);setContent(DEFAULT_SITE);setLoading(false);};
-    void refresh();document.addEventListener('visibilitychange',refresh);window.addEventListener('focus',refresh);window.addEventListener('online',refresh);window.addEventListener('offline',offline);
-    const timer=window.setInterval(refresh,120000);
-    return()=>{active=false;generation++;window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);window.removeEventListener('offline',offline);};
-  },[includeGallery]);
-  return {content,gallery,loading};
+    const refreshVisible=()=>{void refresh();};
+    const online=()=>{lastStart=0;void refresh();};
+    const offline=()=>{generation++;lastStart=0;setGallery([]);setContent(DEFAULT_SITE);setGalleryError(includeGallery?failure:'');setLoading(false);};
+    void refresh(true);
+    document.addEventListener('visibilitychange',refreshVisible);
+    window.addEventListener('focus',refreshVisible);
+    window.addEventListener('pageshow',refreshVisible);
+    window.addEventListener('online',online);
+    window.addEventListener('offline',offline);
+    const timer=window.setInterval(refreshVisible,120000);
+    return()=>{active=false;generation++;window.clearInterval(timer);document.removeEventListener('visibilitychange',refreshVisible);window.removeEventListener('focus',refreshVisible);window.removeEventListener('pageshow',refreshVisible);window.removeEventListener('online',online);window.removeEventListener('offline',offline);};
+  },[includeGallery,retry]);
+  return {content,gallery,loading,galleryError,retryGallery:()=>setRetry(value=>value+1)};
 }

@@ -187,7 +187,7 @@ function ServiceEditor({ id, record, onSaved }: { id: ServiceId; record?: Servic
 }
 
 type DashboardTab='overview'|'enquiries'|'customers'|'support-requests'|'profiles'|'services'|'gallery'|'settings';
-const navigation=[{id:'overview',label:'Dashboard',icon:LayoutDashboard},{id:'enquiries',label:'Enquiries',icon:MessageCircle},{id:'customers',label:'Customers',icon:CircleUserRound},{id:'support-requests',label:'Support requests',icon:MessageCircle},{id:'profiles',label:'Consultants',icon:UsersRound},{id:'services',label:'Services',icon:Layers3},{id:'gallery',label:'Gallery',icon:Image},{id:'settings',label:'Settings',icon:Settings2}] as const;
+const navigation=[{id:'overview',label:'Dashboard',icon:LayoutDashboard},{id:'enquiries',label:'Enquiries',icon:MessageCircle},{id:'customers',label:'Customer Details',icon:CircleUserRound},{id:'support-requests',label:'Support requests',icon:MessageCircle},{id:'profiles',label:'Consultants',icon:UsersRound},{id:'services',label:'Services',icon:Layers3},{id:'gallery',label:'Gallery',icon:Image},{id:'settings',label:'Settings',icon:Settings2}] as const;
 const navGroups=[
   {label:'Workspace', ids:['overview','enquiries','customers','support-requests']},
   {label:'Directory', ids:['profiles','services']},

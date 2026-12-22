@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { onAuthStateChanged, signOut, type User } from 'firebase/auth';
+import { onAuthStateChanged, signOut, type User, type Auth } from 'firebase/auth';
 import { customerServices, readCustomer, customerError, type CustomerProfile } from './customerStore';
 
 export function useCustomerSession() {
@@ -8,20 +8,38 @@ export function useCustomerSession() {
     if (new URLSearchParams(location.search).get('thaniye-admin') === '1') return;
     let alive = true, generation = 0;
     let unsubscribe: (() => void) | undefined;
+    let instance: Auth | undefined;
+    // Do not leave the first-entry popup or a requested login blocked forever.
+    // The submission still waits for real Firebase authentication and server writes.
+    const watchdog = window.setTimeout(() => {
+      if (alive) setState(old => old.ready ? old : {
+        ready: true, user: instance?.currentUser ?? old.user, profile: null,
+        error: 'Connecting is taking longer than expected. Check your connection and retry.',
+      });
+    }, 10000);
     void customerServices().then(({auth}) => {
       if (!alive) return;
+      instance = auth;
       unsubscribe = onAuthStateChanged(auth, user => {
+        if (!alive) return;
+        window.clearTimeout(watchdog);
         const token = ++generation;
         if (!user) { setState({ready:true,user:null,profile:null,error:''}); return; }
-        setState({ready:false,user,profile:null,error:''});
+        setState(old => old.profile?.uid === user.uid ? old : {ready:false,user,profile:null,error:''});
         void readCustomer(user).then(profile => {
           if (alive && token === generation) setState(old => ({ ready:true,user,profile:old.profile?.uid === user.uid ? old.profile : profile,error:'' }));
         }).catch(error => {
           if (alive && token === generation) setState(old => old.profile?.uid === user.uid ? old : { ready:true,user,profile:null,error:customerError(error) });
         });
+      }, error => {
+        window.clearTimeout(watchdog);
+        if (alive) setState({ready:true,user:auth.currentUser,profile:null,error:customerError(error)});
       });
-    }).catch(error => { if (alive) setState({ready:true,user:null,profile:null,error:customerError(error)}); });
-    return () => { alive = false; generation++; unsubscribe?.(); };
+    }).catch(error => {
+      window.clearTimeout(watchdog);
+      if (alive) setState({ready:true,user:null,profile:null,error:customerError(error)});
+    });
+    return () => { alive = false; generation++; window.clearTimeout(watchdog); unsubscribe?.(); };
   }, []);
   return { ...state,
     accept: (user: User, profile: CustomerProfile) => setState({ready:true,user,profile,error:''}),

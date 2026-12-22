@@ -1,6 +1,7 @@
 import { useRef,useState,type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, MessageCircle, CheckCircle2 } from 'lucide-react';
 import { CustomerDialog } from './CustomerDialog';
+import { whatsappDraft, rememberWhatsAppHandoff, primeThankYouSound, firstName } from './whatsappHandoff';
 import { createSupportRequest,customerError,genderLabels,type CustomerProfile } from './customerStore';
 import { withDeadline } from '../integrations/publicRequest';
 import { setOfficialContact } from '../config/whatsappConfig';
@@ -39,6 +40,8 @@ export function CustomerRequestModal({profile,services,consultants,initialServic
     if(consultantId&&!consultant){setError('This consultant is not currently available. Go back to choose another consultant or Thaniye care team.');return;}
     if(!consent){setError('Please agree to share your request with the Thaniye care team.');return;}
     if(!whatsapp?.isReady||!whatsapp.deepLinkUrl){setError('Official WhatsApp is not configured. Please try again later.');return;}
+    // Prepare a quiet confirmation chime while this real user gesture is available.
+    primeThankYouSound();
     submitting.current=true;setBusy(true);
     try {
       // Confirm the configured destination from the server before saving.
@@ -49,29 +52,30 @@ export function CustomerRequestModal({profile,services,consultants,initialServic
       setOfficialContact(contact.number);
       const fresh = buildServiceWhatsAppLink(service);
       if (!fresh.isReady || !fresh.deepLinkUrl) throw new Error('Official WhatsApp is unavailable.');
-      // The consented request stays in Firestore. The URL contains the opaque
-      // reference only: never send a name, number, service or enquiry in it.
+      // The consented request is stored first. Only the explicitly consented
+      // first name, gender and reference enter the WhatsApp draft.
       const id=await createSupportRequest(profile,service.id,consultant?.id??null,requirement);
       const url=new URL(fresh.deepLinkUrl);
-      url.searchParams.set('text','Hello Thaniye, I would like to request support.\nRequest reference: '+id);
+      url.searchParams.set('text',whatsappDraft(id,profile.name,genderLabels[profile.gender]));
       setSaved({id,url:url.toString()});
       trackEngagementEvent({eventType:'whatsapp_link_click',serviceId:service.id,consultantId:consultant?.id,destinationType:'official_business_service'});
+      rememberWhatsAppHandoff(profile.uid,id);
       window.location.assign(url.toString());
     }catch(e){setError(customerError(e));}finally{setBusy(false);submitting.current=false;}
   }
   return <CustomerDialog title={saved?'Your request is ready':'Get support'} description={saved?'Your request has been saved with Thaniye. Open WhatsApp and send the prepared message.':'Review your details and continue to WhatsApp.'} onClose={onClose} busy={busy}>
-    {saved?<div className="tc-form"><div className="tc-profile"><CheckCircle2 size={24}/><strong>Request saved</strong><small>Reference</small><code>{saved.id}</code><p>Awaiting WhatsApp confirmation</p></div><a className="tc-primary" href={saved.url} target="_blank" rel="noopener noreferrer"><MessageCircle size={18}/> Open WhatsApp</a><p className="tc-note">Your message is not sent until you tap Send in WhatsApp.</p></div>:<form className="tc-form" onSubmit={submit} noValidate>
+    {saved?<div className="tc-form"><div className="tc-profile"><CheckCircle2 size={24}/><strong>Request saved</strong><small>Reference</small><code>{saved.id}</code><p>Awaiting WhatsApp confirmation</p></div><a className="tc-primary" href={saved.url} target="_blank" rel="noopener noreferrer" onClick={()=>{primeThankYouSound();rememberWhatsAppHandoff(profile.uid,saved.id);}}><MessageCircle size={18}/> Open WhatsApp</a><p className="tc-note">Your message is not sent until you tap Send in WhatsApp.</p></div>:<form className="tc-form" onSubmit={submit} noValidate>
       {onBack&&<button type="button" className="tc-text-button" onClick={onBack} disabled={busy} style={{display:'inline-flex',alignItems:'center',gap:7,minHeight:36}}><ArrowLeft size={16} aria-hidden="true"/> Back</button>}
       <div className="tc-profile"><small>Your details · auto-filled</small><strong>{profile.name}</strong><span>{profile.phone} · {genderLabels[profile.gender]}</span></div>
       <label>Service<select value={serviceId} required disabled={busy||!!onBack} onChange={e=>changeService(e.target.value as ServiceId|'')}><option value="" disabled>Select a service</option>{services.map(item=><option key={item.id} value={item.id}>{item.title}</option>)}</select></label>
       {service&&<label>Consultant<select value={consultantId} disabled={busy||!!onBack} onChange={e=>{setConsultantId(e.target.value);setError('');}}><option value="">Thaniye care team</option>{consultantId&&!consultant&&<option value={consultantId} disabled>Previously selected consultant (unavailable)</option>}{matchingConsultants.map(item=><option key={item.id} value={item.id}>{item.fullName}</option>)}</select></label>}
       <label>Support enquiry <small>(optional)</small><textarea value={requirement} onChange={e=>setRequirement(e.target.value)} maxLength={280} rows={3} disabled={busy} placeholder="A brief description of the support you are looking for."/></label>
       <p className="tc-note">Please do not include medical records, diagnoses, financial account numbers or other sensitive details.</p>
-      <label className="tc-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required disabled={busy}/><span>I agree to save my details and request with the authorised Thaniye care team. Only the request reference is included in the WhatsApp draft.</span></label>
+      <label className="tc-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required disabled={busy}/><span>I agree to save my details and request with the authorised Thaniye care team. I also agree to include my first name ({firstName(profile.name)}), gender ({genderLabels[profile.gender]}) and request reference in the WhatsApp draft. My entered mobile number and enquiry will not be added to the draft.</span></label>
       {service&&!whatsapp?.isReady&&<p className="tc-error" role="alert">Official WhatsApp is not configured. Please try again later.</p>}
       {error&&<p className="tc-error" role="alert">{error}</p>}
       <button className="tc-primary" type="submit" disabled={busy}>{busy?'Saving request…':'Continue to WhatsApp'}<ArrowRight size={17}/></button>
-      <p className="tc-note">Send the prepared reference in WhatsApp. A request is not a confirmed appointment or payment.</p>
+      <p className="tc-note">WhatsApp opens a prepared draft. Tap Send there. A saved request is not a confirmed appointment or payment.</p>
     </form>}
   </CustomerDialog>;
 }
