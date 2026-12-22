@@ -336,3 +336,43 @@
   .odyssey-content-width { width: calc(100% - 36px); }
   .odyssey-contact { padding-left: 18px; padding-right: 18px; }
 }
+
+/* Selected hero headline typeface: Bodoni Moda, locally hosted. */
+@font-face {
+  font-family: 'Thaniye Hero Bodoni';
+  src: url('./assets/fonts/bodoni-moda/bodoni-moda-regular.woff') format('woff');
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Thaniye Hero Bodoni';
+  src: url('./assets/fonts/bodoni-moda/bodoni-moda-italic.woff') format('woff');
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+}
+#odyssey-hero-title {
+  font-family: 'Thaniye Hero Bodoni', var(--ody-serif);
+  font-weight: 400;
+  font-synthesis: none;
+  line-height: 1.06;
+}
+#odyssey-hero-title em {
+  font-family: inherit;
+  font-weight: 400;
+  font-style: italic;
+  color: var(--ody-primary);
+}
+@media (max-width: 520px) {
+  #odyssey-hero-title {
+    font-size: clamp(2.45rem, 10.5vw, 3.7rem);
+    line-height: 1.06;
+  }
+}
+
+/* Tint only the existing on-page Thaniye brand PNG, not the favicon.
+   Gentle hue/saturation adjustment preserves the original mark and alpha. */
+img[src="/thaniye-light-green.png"] {
+  filter: hue-rotate(-5deg) saturate(82%) brightness(97%);
+}
