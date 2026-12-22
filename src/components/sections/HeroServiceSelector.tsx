@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Brain, ChevronDown, HeartPulse, Pause, PieChart, Play } from 'lucide-react';
+import { ArrowRight, Brain, ChevronDown, Heart, Pause, Play, TrendingUp } from 'lucide-react';
 import type { ServiceId, ServiceItem } from '../../types/consultation';
 import mentalVideo from '../../assets/service-cinema/mental-health.mp4';
 import mentalPoster from '../../assets/service-cinema/mental-health.webp';
@@ -20,8 +20,8 @@ function previewSource(file: string, original: string) {
 
 const choices = [
   { id: 'mental-wellness', label: 'Mental Wellbeing', description: 'Stress & emotions', Icon: Brain, video: previewSource('mental-health', mentalVideo), poster: mentalPoster },
-  { id: 'financial-advisory-support', label: 'Financial Services', description: 'Money & planning', Icon: PieChart, video: previewSource('financial-guidance', financialVideo), poster: financialPoster },
-  { id: 'lifestyle-coaching', label: 'Lifestyle Coaching', description: 'Healthier routines', Icon: HeartPulse, video: previewSource('lifestyle-coaching', lifestyleVideo), poster: lifestylePoster },
+  { id: 'financial-advisory-support', label: 'Financial Services', description: 'Money & planning', Icon: TrendingUp, video: previewSource('financial-guidance', financialVideo), poster: financialPoster },
+  { id: 'lifestyle-coaching', label: 'Lifestyle Coaching', description: 'Healthier routines', Icon: Heart, video: previewSource('lifestyle-coaching', lifestyleVideo), poster: lifestylePoster },
 ] as const;
 
 type HeroServiceId = (typeof choices)[number]['id'];
@@ -208,8 +208,8 @@ export function HeroServiceSelector({ services, onContinue }: HeroServiceSelecto
                 else setActiveId(id);
               }}>
               <ServiceCardMedia source={video} poster={poster} shouldPlay={shouldPlay && available} startDelay={200 + index * 550} onBlocked={onBlocked} />
-              <span className="ths-choice-icon">
-                <Icon size={26} strokeWidth={1.7} aria-hidden="true" />
+              <span className="ths-choice-icon" data-service={id}>
+                <Icon size={id === 'lifestyle-coaching' ? 23 : 26} strokeWidth={id === 'financial-advisory-support' ? 2 : 1.8} aria-hidden="true" />
               </span>
               <span className="ths-choice-copy">
                 <span className="ths-choice-label">{label}</span>

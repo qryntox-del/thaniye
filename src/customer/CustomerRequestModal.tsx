@@ -2,7 +2,8 @@ import { useRef,useState,type FormEvent } from 'react';
 import { ArrowLeft, ArrowRight, MessageCircle, CheckCircle2 } from 'lucide-react';
 import { CustomerDialog } from './CustomerDialog';
 import { whatsappDraft, rememberWhatsAppHandoff, primeThankYouSound, fullName } from './whatsappHandoff';
-import { createSupportRequest,customerError,genderLabels,type CustomerProfile } from './customerStore';
+import { customerError,genderLabels,type CustomerProfile } from './customerStore';
+import { createReferencedSupportRequest } from './referencedSupportRequest';
 import { withDeadline } from '../integrations/publicRequest';
 import { setOfficialContact } from '../config/whatsappConfig';
 import { buildServiceWhatsAppLink } from '../integrations/whatsapp';
@@ -54,7 +55,7 @@ export function CustomerRequestModal({profile,services,consultants,initialServic
       if (!fresh.isReady || !fresh.deepLinkUrl) throw new Error('Official WhatsApp is unavailable.');
       // The consented request is stored first. Only the explicitly consented
       // full name, gender and reference enter the WhatsApp draft.
-      const id=await createSupportRequest(profile,service.id,consultant?.id??null,requirement);
+      const id=await createReferencedSupportRequest(profile,service.id,consultant?.id??null,requirement);
       const url=new URL(fresh.deepLinkUrl);
       url.searchParams.set('text',whatsappDraft(id,profile.name,genderLabels[profile.gender]));
       setSaved({id,url:url.toString()});

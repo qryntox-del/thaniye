@@ -5,3 +5,35 @@ section div:has(> h3):has(input[placeholder="Search experts"]) {
     display: none !important;
 }
 
+
+/* Mobile navigation: make the current page unmistakable. */
+@media (max-width: 767px) {
+  .th-app-nav {
+    background: #fdfdf9;
+    border-top-color: #a7af94;
+    box-shadow: 0 -4px 18px rgba(38, 51, 38, .15);
+    column-gap: 4px;
+  }
+  .th-app-nav > :is(a, button) {
+    color: #3e4c32;
+    font-weight: 600;
+    border-radius: 14px;
+    text-decoration: none;
+  }
+  .th-app-nav > a[aria-current="page"] {
+    background-color: #526632;
+    color: #fff;
+    font-weight: 700;
+  }
+  .th-app-nav > a[aria-current="page"] svg {
+    color: #fff;
+    stroke: currentColor;
+  }
+  .th-app-nav > :is(a, button):focus-visible {
+    outline: 2px solid #526632;
+    outline-offset: -2px;
+  }
+  .th-app-nav > a[aria-current="page"]:focus-visible {
+    outline-color: #fff;
+  }
+}

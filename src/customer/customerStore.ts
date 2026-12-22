@@ -2,6 +2,7 @@ import { getApps, initializeApp } from 'firebase/app';
 import { initializeAuth, browserLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, signInAnonymously, type Auth, type User } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, runTransaction, serverTimestamp, collection, setDoc, writeBatch } from 'firebase/firestore';
 import { configureAppCheck } from '../lib/firebaseAppCheck';
+import { firebaseConfig } from '../lib/firebaseConfig';
 import type { ServiceId } from '../types/consultation';
 import {remembersDevice,setRememberDevice,clearRememberDevice} from './rememberDevice';
 
@@ -23,8 +24,9 @@ let connection: ReturnType<typeof connect> | undefined;
 let signingIn: Promise<User> | undefined;
 async function connect() {
   if (!import.meta.env.VITE_FIREBASE_API_KEY || !import.meta.env.VITE_FIREBASE_PROJECT_ID) throw new Error('Firebase is not configured.');
-  const { default: base } = await import('../lib/firebase');
-  const app = getApps().find(a => a.name === 'thaniye-customer-v8') ?? initializeApp(base.options, 'thaniye-customer-v8');
+  // Use the already loaded configuration rather than fetching a delayed,
+  // deployment-specific Firebase module during the customer's sign-in.
+  const app = getApps().find(a => a.name === 'thaniye-customer-v8') ?? initializeApp(firebaseConfig, 'thaniye-customer-v8');
   configureAppCheck(app);
   // Keep the named customer app separate from memory-only administrator auth.
   // An earlier session-only customer is not silently migrated to durable storage.
@@ -139,6 +141,9 @@ export async function createSupportRequest(profile: CustomerProfile, serviceId: 
   return ref.id;
 }
 export function customerError(error: unknown) {
+  if(error instanceof Error && /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|failed to load module script|unable to preload css/i.test(error.message)){
+    return 'Some website files could not load. Refresh Thaniye and try again. Your saved profile is not deleted.';
+  }
   const code = (error as {code?: string})?.code;
   const messages: Record<string,string> = {
     'auth/too-many-requests': 'Too many attempts. Please try again later.',

@@ -37,7 +37,8 @@ export function RequestHistoryList({uid,scope}:{uid:string;scope:HistoryScope}){
       <strong>{item.service}</strong>
       <span>{historyDate(item.createdAt)}</span>
       <span className="tc-history-status">{historyStatus[item.status]}</span>
-      {scope==='admin'&&<><small>Reference: {item.reference}</small><small>Last status update: {historyDate(item.updatedAt)}</small></>}
+      <small>Reference: {item.reference}</small>
+      {scope==='admin'&&<small>Last status update: {historyDate(item.updatedAt)}</small>}
     </article>)}
     {more&&<button type="button" className="tc-history-action" disabled={busy} onClick={()=>void load(true)}>Load more history</button>}
     {items.length>0&&<p className="tc-history-note">{more?'Showing loaded requests by date. Load more for remaining records. ':' '}Requests are not confirmed purchases or payments.</p>}

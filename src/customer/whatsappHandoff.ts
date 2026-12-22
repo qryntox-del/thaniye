@@ -1,5 +1,6 @@
-// Stores no name, phone or enquiry in browser storage, only opaque UID and
-// reference for a request that Firestore confirmed in the current session.
+import { validRequestReference } from './requestReference';
+// Only the UID and public request reference (which can contain initials)
+// are stored temporarily; no full name, phone or enquiry.
 type Handoff={uid:string;reference:string;at:number};
 const STORAGE='thaniye:whatsapp-return:v1';
 const MAX_AGE=2*60*60*1000;
@@ -25,7 +26,7 @@ export function consumeWhatsAppHandoff(uid:string):Handoff|null{
     try{const raw=sessionStorage.getItem(STORAGE);record=raw?JSON.parse(raw):null;}catch{return null;}
   }
   if(!record)return null;
-  if(record.uid!==uid||typeof record.reference!=='string'||! /^[A-Za-z0-9_-]{1,150}$/.test(record.reference)||!Number.isFinite(record.at)||record.at>Date.now()+1000||Date.now()-record.at>MAX_AGE){
+  if(record.uid!==uid||!validRequestReference(record.reference)||!Number.isFinite(record.at)||record.at>Date.now()+1000||Date.now()-record.at>MAX_AGE){
     clearWhatsAppHandoff();return null;
   }
   clearWhatsAppHandoff();

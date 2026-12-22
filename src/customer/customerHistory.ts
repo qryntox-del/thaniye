@@ -2,6 +2,7 @@ import { collection, documentId, getDocsFromServer, limit, orderBy, query, start
 import { customerServices, CUSTOMERS, REQUESTS, parseCustomer, type CustomerProfile, type RequestStatus } from './customerStore';
 import { withDeadline } from '../integrations/publicRequest';
 import { SERVICES_DATA } from '../data/services';
+import { requestDisplayReference } from './requestReference';
 
 export const HISTORY_PAGE=40;
 const PROFILE_PAGE=10;
@@ -20,7 +21,7 @@ export function historyDate(value:number|null){
 function parseRequest(reference:string,data:Record<string,unknown>):HistoryItem{
   const service=SERVICES_DATA.find(s=>s.id===data.serviceId)?.title??'Support request';
   const status=typeof data.status==='string'&&Object.hasOwn(historyStatus,data.status)?data.status as RequestStatus:'unknown';
-  return {reference,service,status,createdAt:dateMillis(data.createdAt),updatedAt:dateMillis(data.updatedAt)};
+  return {reference:requestDisplayReference(reference,data),service,status,createdAt:dateMillis(data.createdAt),updatedAt:dateMillis(data.updatedAt)};
 }
 async function adminServices(){
   const {auth,db}=await import('../lib/firebase');

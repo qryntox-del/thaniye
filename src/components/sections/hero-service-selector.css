@@ -333,3 +333,27 @@
   .ths-preview { animation: none; }
   .ths-card-scrim { transition: none; }
 }
+
+/* Service-specific icon accents; the card and its video remain unchanged. */
+.ths-choice-icon[data-service="mental-wellness"] {
+  color: #c13a78;
+}
+.ths-choice-icon[data-service="financial-advisory-support"] {
+  background: #f8d557;
+  border-color: #e2bf43;
+  color: #161616;
+}
+.ths-choice-icon[data-service="lifestyle-coaching"] {
+  color: #d12d42;
+}
+.ths-choice-icon[data-service="lifestyle-coaching"] svg {
+  fill: currentColor;
+  width: 23px;
+  height: 23px;
+}
+@media (max-width: 950px) {
+  .ths-choice-icon[data-service="lifestyle-coaching"] svg {
+    width: 19px;
+    height: 19px;
+  }
+}
