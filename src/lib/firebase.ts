@@ -1,6 +1,8 @@
-﻿import { initializeApp, getApps, getApp } from "firebase/app";
+import { initializeApp, getApps, getApp } from "firebase/app";
 import { getFirestore } from "firebase/firestore";
-import { getAuth } from "firebase/auth";
+import { getAuth, initializeAuth, inMemoryPersistence } from "firebase/auth";
+
+import { configureAppCheck } from './firebaseAppCheck';
 
 const firebaseConfig = {
   apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
@@ -12,7 +14,12 @@ const firebaseConfig = {
 };
 
 const app = getApps().length ? getApp() : initializeApp(firebaseConfig);
+configureAppCheck(app);
 
+// Admin authentication is memory-only from the moment it is created.
+const adminRoute = new URLSearchParams(window.location.search).get('thaniye-admin') === '1';
+export const auth = adminRoute
+  ? initializeAuth(app, { persistence: inMemoryPersistence })
+  : getAuth(app);
 export const db = getFirestore(app);
-export const auth = getAuth(app);
 export default app;

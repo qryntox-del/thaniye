@@ -4,13 +4,17 @@ import { ArrowDown } from 'lucide-react';
 import heroImage from '../../assets/odyssey/hero-pavilion.webp';
 import { CALM_EASE } from '../ui/MotionPrimitives';
 import { OdysseyRipples } from '../ui/OdysseyRipples';
+import type { ServiceId, ServiceItem } from '../../types/consultation';
+import { HeroServiceSelector } from './HeroServiceSelector';
 
 interface HeroSectionProps {
   onConnectClick: () => void;
   summary: string;
+  services: ServiceItem[];
+  onSelectService: (serviceId: ServiceId, topic: string | null) => void;
 }
 
-export const HeroSection: FC<HeroSectionProps> = () => {
+export const HeroSection: FC<HeroSectionProps> = ({ services, onSelectService }) => {
   const stageRef = useRef<HTMLElement | null>(null);
   const reduced = useReducedMotion();
   const { scrollYProgress } = useScroll({
@@ -44,10 +48,7 @@ export const HeroSection: FC<HeroSectionProps> = () => {
         <p className="odyssey-label">Welcome to Thaniye</p>
         <h1 id="odyssey-hero-title">You don't have to<br className="odyssey-desktop-break" /> <em>face it alone.</em></h1>
         <p className="odyssey-hero-description">Thaniye is your space for mental wellbeing, financial clarity and healthier living. Find the right support, at your own pace.</p>
-        <div className="odyssey-actions">
-          <button type="button" className="odyssey-button odyssey-button-primary" onClick={() => window.location.assign("/services")}>Explore Services</button>
-          <a className="odyssey-button odyssey-button-secondary" href="/consultants">Find your consultant</a>
-        </div>
+        <HeroServiceSelector services={services} onContinue={onSelectService} />
       </motion.div>
       <div className="odyssey-hero-bottom">
         <a href="#about" className="odyssey-scroll-link">

@@ -2,11 +2,10 @@ import type { FC } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 import { MessageCircle } from 'lucide-react';
 import { WHATSAPP_CONFIG } from '../../config/whatsappConfig';
-import { trackEngagementEvent } from '../../integrations/analytics';
 import { buildGeneralWhatsAppLink } from '../../integrations/whatsapp';
 import { CALM_EASE } from './MotionPrimitives';
 
-export const FloatingWhatsAppButton: FC = () => {
+export const FloatingWhatsAppButton: FC<{onOpenSupport:()=>void}> = ({onOpenSupport}) => {
   const shouldReduceMotion = useReducedMotion();
 
   if (!WHATSAPP_CONFIG.floatingButtonEnabled) {
@@ -19,17 +18,10 @@ export const FloatingWhatsAppButton: FC = () => {
   }
 
   return (
-    <motion.a
-      href={whatsapp.deepLinkUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      aria-label={`Connect with Thaniye on WhatsApp (${whatsapp.displayNumber})`}
-      onClick={() => {
-        trackEngagementEvent({
-          eventType: 'whatsapp_link_click',
-          destinationType: 'official_business_floating',
-        });
-      }}
+    <motion.button
+      type="button"
+      aria-label="Get support via WhatsApp"
+      onClick={onOpenSupport}
       initial={shouldReduceMotion ? false : { opacity: 0, y: 16, scale: 0.94 }}
       animate={{ opacity: 1, y: 0, scale: 1 }}
       transition={{ duration: shouldReduceMotion ? 0 : 0.45, delay: 0.3, ease: CALM_EASE }}
@@ -43,6 +35,6 @@ export const FloatingWhatsAppButton: FC = () => {
       />
       <span className="sm:hidden">WhatsApp</span>
       <span className="hidden sm:inline">Chat on WhatsApp</span>
-    </motion.a>
+    </motion.button>
   );
 };

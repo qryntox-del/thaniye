@@ -21,12 +21,22 @@ export function CinematicServiceVideo({
   const [playing, setPlaying] = useState(false);
   const [failed, setFailed] = useState(false);
 
+  const [lowBandwidth, setLowBandwidth] = useState(false);
+  useEffect(() => {
+    const conn = (navigator as Navigator & {connection?: { saveData?: boolean; effectiveType?: string; addEventListener?: (type: string, cb: () => void) => void; removeEventListener?: (type: string, cb: () => void) => void }}).connection;
+    const sync = () => setLowBandwidth(Boolean(conn?.saveData || /^(slow-2g|2g|3g)$/.test(conn?.effectiveType ?? '')));
+    sync(); conn?.addEventListener?.('change', sync);
+    return () => conn?.removeEventListener?.('change', sync);
+  }, []);
   useEffect(() => {
     const media = video.current;
     const node = host.current;
 
     if (!media || !node) return;
-    const preloadObserver = new IntersectionObserver(([entry]) => { if (entry.isIntersecting) { setNear(true); preloadObserver.disconnect(); } }, { rootMargin: '240px' });
+    if (typeof IntersectionObserver === 'undefined') { visible.current = true; return; }
+    const preloadObserver = new IntersectionObserver(([entry]) => {
+      if (entry.isIntersecting && !reduced && !lowBandwidth) { setNear(true); preloadObserver.disconnect(); }
+    }, { rootMargin: '240px' });
     preloadObserver.observe(node);
 
     media.defaultMuted = true;
@@ -43,7 +53,7 @@ export function CinematicServiceVideo({
       }
 
       if (manualPause.current) return;
-      if (reduced && !manualPlay.current) return;
+      if ((reduced || lowBandwidth) && !manualPlay.current) { media.pause(); return; }
 
       media.muted = true;
 
@@ -77,7 +87,7 @@ export function CinematicServiceVideo({
       document.removeEventListener('visibilitychange', syncPlayback);
       window.removeEventListener('pageshow', syncPlayback);
     };
-  }, [src, reduced, near]);
+  }, [src, reduced, near, lowBandwidth]);
 
   function togglePlayback() {
     const media = video.current;

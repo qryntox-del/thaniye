@@ -6,7 +6,7 @@ export const HowItWorksSection = () => (
       <div className="client-section-intro"><h2>How it works</h2><p>Take the next step when you feel ready.</p></div>
       <ol className="client-steps">
         <li><MessageCircle aria-hidden="true"/><h3>Choose your support</h3><p>Explore mental health, financial guidance or lifestyle coaching.</p></li>
-        <li><CalendarDays aria-hidden="true"/><h3>Request a session</h3><p>Our team helps you confirm a suitable consultant, availability, time and fee.</p></li>
+        <li><CalendarDays aria-hidden="true"/><h3>Get Support</h3><p>Our team helps you confirm a suitable consultant, availability, time and fee.</p></li>
         <li><Video aria-hidden="true"/><h3>Meet online</h3><p>Join your consultation at the confirmed time using the details provided by the team.</p></li>
       </ol>
     </div>
@@ -17,7 +17,7 @@ export const AppointmentSection = ({ onOpenSupport }: { onOpenSupport: () => voi
   <section id="appointment" className="client-band client-appointment">
     <div className="odyssey-content-width client-appointment-inner">
       <div><h2>Book an appointment</h2><p>Start with a simple enquiry. The Thaniye team will confirm the consultant, availability and consultation fee with you.</p><p className="client-scope">Direct online booking and payment are not yet available.</p></div>
-      <button type="button" className="odyssey-button odyssey-button-primary" onClick={onOpenSupport}>Request an appointment <ArrowUpRight size={17} aria-hidden="true" /></button>
+      <button type="button" className="odyssey-button odyssey-button-primary" onClick={onOpenSupport}>Get Support <ArrowUpRight size={17} aria-hidden="true" /></button>
     </div>
   </section>
 );

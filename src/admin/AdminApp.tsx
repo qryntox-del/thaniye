@@ -2,10 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import {InlineDeleteAction} from './InlineDeleteAction';
 import {useInlineConfirmation,InlineConfirmAction} from './InlineConfirmation';
 import {
-  onAuthStateChanged, setPersistence, inMemoryPersistence, signInWithEmailAndPassword, signOut,
+  onAuthStateChanged, signInWithEmailAndPassword, signOut,
   type User,
 } from 'firebase/auth';
-import { Plus, Search, RefreshCw, Pencil, Archive, UsersRound, Layers3, ShieldCheck, ArrowLeft, LogOut, Image, Settings2, LayoutDashboard, MessageCircle, Menu, X, Sprout, ExternalLink, CircleUserRound } from 'lucide-react';
+import { Plus, Search, RefreshCw, Pencil, Archive, UsersRound, Layers3, ShieldCheck, ArrowLeft, LogOut, Image, Settings2, LayoutDashboard, MessageCircle, Menu, X, Sprout, ExternalLink, CircleUserRound, LockKeyhole, Loader2, Eye, EyeOff } from 'lucide-react';
 import { auth } from '../lib/firebase';
 import { SERVICES_DATA } from '../data/services';
 import {
@@ -19,6 +19,8 @@ import { MediaManager, SiteEditor } from './MediaManager';
 import type { PreparedMedia } from './mediaSchema';
 import {DashboardOverview, EnquiryManager} from './DashboardOverview';
 import {ContactSettings} from './ContactSettings';
+import {CustomerRecords} from './CustomerRecords';
+import {withDeadline} from '../integrations/publicRequest';
 
 const fixedEmail = (import.meta.env.VITE_FIREBASE_ADMIN_EMAIL || '').trim();
 const availability = [
@@ -36,33 +38,48 @@ function friendly(error: unknown) {
   return e?.message || 'Something went wrong. Try again.';
 }
 
-function Login({ message }: { message: string }) {
+function Login({ message, verifying }: { message: string; verifying: boolean }) {
   const [note, setNote] = useState(message);
   const [busy, setBusy] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
+  const submitting = useRef(false);
+  const locked = busy || verifying;
   useEffect(() => { setNote(message); }, [message]);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (submitting.current || verifying) return;
     const form = event.currentTarget;
     const data = new FormData(form);
     const password = String(data.get('password') || '');
-    form.reset();
+    const field = form.elements.namedItem('password') as HTMLInputElement | null;
+    if (field) field.value = '';
+    submitting.current = true;
     setBusy(true);
-    setNote('Signing in…');
+    setShowPassword(false);
+    setNote('');
     try {
-      await setPersistence(auth, inMemoryPersistence);
+      // Persistence was set during Firebase initialization, once.
       await signInWithEmailAndPassword(auth, fixedEmail || String(data.get('email') || '').trim(), password);
-    } catch (error) { setNote(friendly(error)); }
-    finally { setBusy(false); }
+      // Keep this form locked until role verification finishes. The auth
+      // observer owns the transition to the authorized workspace.
+    } catch (error) {
+      setNote(friendly(error));
+      setBusy(false);
+      submitting.current = false;
+    }
   }
-  return <div className="tf-login">
-    <div className="tf-icon"><ShieldCheck size={28} aria-hidden="true" /></div>
-    <h1>Welcome back.</h1><p>Sign in to manage THANIYE.</p>
+  return <div className="tf-login" aria-busy={locked}>
+    <div className="tf-icon"><LockKeyhole size={24} aria-hidden="true" /></div>
+    <h1>Admin sign in</h1>
+    <p>Manage your Thaniye workspace.</p>
     <form onSubmit={submit}>
-      {!fixedEmail && <label>Admin email<input name="email" type="email" autoComplete="username" required /></label>}
-      <label>Password<input name="password" type="password" autoComplete="current-password" required /></label>
-      <button disabled={busy} type="submit">{busy ? 'Signing in…' : 'Sign in'}</button>
+      {!fixedEmail && <label>Admin email<input name="email" type="email" autoComplete="username" placeholder="you@example.com" required disabled={locked} /></label>}
+      <label>Password<span className="tf-password-field"><input name="password" type={showPassword?'text':'password'} autoComplete="current-password" placeholder="Enter password" required disabled={locked}/><button type="button" className="tf-password-toggle" disabled={locked} aria-label={showPassword?'Hide password':'Show password'} onClick={()=>setShowPassword(v=>!v)}>{showPassword?<EyeOff size={18}/>:<Eye size={18}/>}</button></span></label>
+      <button disabled={locked} type="submit" className="tf-sign-in">{locked&&<Loader2 className="tf-spinner" size={18} aria-hidden="true"/>}{verifying?'Checking access…':busy?'Signing in…':'Sign in'}</button>
+      {note&&<p className="tf-login-error" role="alert">{note}</p>}
+      {locked&&<p className="tf-login-status" role="status">Please wait while Firebase verifies your account.</p>}
     </form>
-    <p className="tf-message" role="status">{note}</p>
+    <div className="tf-login-footer"><ShieldCheck size={15} aria-hidden="true"/> Authorized administrators only</div>
   </div>;
 }
 
@@ -169,8 +186,13 @@ function ServiceEditor({ id, record, onSaved }: { id: ServiceId; record?: Servic
   </section>;
 }
 
-type DashboardTab='overview'|'enquiries'|'profiles'|'services'|'gallery'|'settings';
-const navigation=[{id:'overview',label:'Dashboard',icon:LayoutDashboard},{id:'enquiries',label:'Enquiries',icon:MessageCircle},{id:'profiles',label:'Consultants',icon:UsersRound},{id:'services',label:'Services',icon:Layers3},{id:'gallery',label:'Gallery',icon:Image},{id:'settings',label:'Settings',icon:Settings2}] as const;
+type DashboardTab='overview'|'enquiries'|'customers'|'support-requests'|'profiles'|'services'|'gallery'|'settings';
+const navigation=[{id:'overview',label:'Dashboard',icon:LayoutDashboard},{id:'enquiries',label:'Enquiries',icon:MessageCircle},{id:'customers',label:'Customers',icon:CircleUserRound},{id:'support-requests',label:'Support requests',icon:MessageCircle},{id:'profiles',label:'Consultants',icon:UsersRound},{id:'services',label:'Services',icon:Layers3},{id:'gallery',label:'Gallery',icon:Image},{id:'settings',label:'Settings',icon:Settings2}] as const;
+const navGroups=[
+  {label:'Workspace', ids:['overview','enquiries','customers','support-requests']},
+  {label:'Directory', ids:['profiles','services']},
+  {label:'Website', ids:['gallery','settings']},
+] as const;
 function Workspace({ user,back,leave,logout,signingOut,authNote }: { user: User;back:string;leave:(e:React.MouseEvent<HTMLAnchorElement>)=>void;logout:()=>void;signingOut:boolean;authNote:string }) {
   const [profiles, setProfiles] = useState<ProfileRecord[]>([]);
   const [services, setServices] = useState<ServiceRecord[]>([]);
@@ -240,21 +262,23 @@ function Workspace({ user,back,leave,logout,signingOut,authNote }: { user: User;
   return <div className="td-shell">
     {sidebarOpen&&<button type="button" className="td-overlay" aria-label="Close menu" onClick={()=>setSidebarOpen(false)}/>}
     <aside id="td-sidebar" className={'td-sidebar'+(sidebarOpen?' td-sidebar-open':'')} aria-label="Dashboard navigation">
-      <div className="td-brand-row"><span className="td-brand-mark"><Sprout size={23}/></span><div><strong>THANIYE</strong><small>Management</small></div><button className="td-menu-close" type="button" aria-label="Close navigation" onClick={()=>setSidebarOpen(false)}><X size={20}/></button></div>
+      <div className="td-brand-row"><span className="td-brand-mark"><Sprout size={23}/></span><div><strong>Thaniye</strong><small>Admin workspace</small></div><button className="td-menu-close" type="button" aria-label="Close navigation" onClick={()=>setSidebarOpen(false)}><X size={20}/></button></div>
       <nav className="td-nav td-nav-simple" aria-label="Administration">
-        {navigation.map(n=><button key={n.id} type="button" className={tab===n.id?'td-nav-active':''} aria-current={tab===n.id?'page':undefined} disabled={!!editor||working} onClick={()=>navigate(n.id)}><n.icon size={19}/><span>{n.label}</span>{tab===n.id&&<span className="td-nav-dot"/>}</button>)}
+        {navGroups.map(group=><div className="td-nav-group" key={group.label}><span className="td-nav-label">{group.label}</span>{group.ids.map(id=>{const n=navigation.find(item=>item.id===id)!;return <button key={n.id} type="button" className={tab===n.id?'td-nav-active':''} aria-current={tab===n.id?'page':undefined} disabled={!!editor||working} onClick={()=>navigate(n.id)}><n.icon size={19} aria-hidden="true"/><span>{n.label}</span></button>;})}</div>)}
       </nav>
-      <div className="td-sidebar-bottom"><div className="td-admin-profile"><span className="td-admin-avatar"><CircleUserRound size={23}/></span><div><strong>Administrator</strong><small>Active account</small></div></div><a className="td-exit-link" href={back} onClick={leave}><ExternalLink size={17}/> View website</a><button type="button" disabled={signingOut} className="td-logout" onClick={logout}><LogOut size={17}/> Sign out</button></div>
+      <div className="td-sidebar-bottom"><div className="td-admin-profile"><span className="td-admin-avatar"><CircleUserRound size={23}/></span><div><strong>Administrator</strong><small>Signed in</small></div></div><a className="td-exit-link" href={back} onClick={leave}><ExternalLink size={17}/> View website</a><button type="button" disabled={signingOut} className="td-logout" onClick={logout}><LogOut size={17}/> Sign out</button></div>
     </aside>
     <div className="td-main">
-      <header className="td-topbar"><div className="td-breadcrumb"><button type="button" className="td-mobile-menu" aria-expanded={sidebarOpen} aria-controls="td-sidebar" aria-label="Open navigation" onClick={()=>setSidebarOpen(v=>!v)}><Menu size={22}/></button><strong>{pageTitle}</strong></div><div className="td-topbar-right"><a className="td-topbar-exit" href={back} onClick={leave} aria-label="View website"><ExternalLink size={17}/></a></div></header>
+      <header className="td-topbar"><div className="td-breadcrumb"><button type="button" className="td-mobile-menu" aria-expanded={sidebarOpen} aria-controls="td-sidebar" aria-label="Open navigation" onClick={()=>setSidebarOpen(v=>!v)}><Menu size={22}/></button><strong>{pageTitle}</strong></div><div className="td-topbar-right"><a className="td-topbar-exit" href={back} onClick={leave} aria-label="View website"><ExternalLink size={16}/><span>View website</span></a></div></header>
       <div className="td-content">
       {authNote&&<p className="td-data-note td-warning" role="alert">{authNote}</p>}
       {tab!=='overview'&&tab!=='enquiries'&&<div className="td-greeting"><div><h1>{pageTitle}</h1><p>{tab==='profiles'?'Manage the THANIYE consultant directory.':tab==='gallery'?'Manage approved photos and public resources.':tab==='settings'?'Manage the official contact and account access.':tab==='services'?'Update services and consultant fees.':''}</p></div>{(tab==='profiles'||tab==='services')&&<button className="tf-secondary" type="button" disabled={loading||working||editor!==null} onClick={()=>void refresh('Directory refreshed.')}><RefreshCw size={16}/> Refresh</button>}</div>}
       {(tab==='profiles'||tab==='services')&&(note||loading)&&<p className="tf-message tf-alert" role="status">{loading?'Loading…':note}</p>}
       {(tab==='profiles'||tab==='services')&&!ready&&!loading&&<section className="tf-panel"><h2>Directory access unavailable</h2><p>{note||'Check your administrator role and Firestore rules.'}</p><button onClick={()=>void refresh()} type="button">Retry connection</button></section>}
-      {tab==='overview'&&<DashboardOverview onNavigate={navigate}/>}
+      {tab==='overview'&&<DashboardOverview onNavigate={navigate} publishedConsultants={ready&&!loading?profiles.filter(p=>p.status==='published').length:null} directoryLoading={loading}/>}
       {tab==='enquiries'&&<EnquiryManager/>}
+      {tab==='customers'&&<CustomerRecords key='customers' mode='customers' profiles={profiles}/>}
+      {tab==='support-requests'&&<CustomerRecords key='support-requests' mode='requests' profiles={profiles}/>}
       {ready&&<> 
       {tab==='profiles' && (editor ? <ProfileEditor key={editor==='new'?'new':editor.id+':'+editor.revision} record={editor==='new'?null:editor} onCancel={()=>setEditor(null)} onSaved={saved}/> :
         <section className="tf-panel">
@@ -273,7 +297,7 @@ function Workspace({ user,back,leave,logout,signingOut,authNote }: { user: User;
 }
 
 export function AdminApp() {
-  const [state, setState] = useState<'loading'|'login'|'authorized'|'error'>('loading');
+  const [state, setState] = useState<'loading'|'login'|'verifying'|'authorized'|'error'>('loading');
   const [user, setUser] = useState<User|null>(null);
   const [note, setNote] = useState('');
   const [retry, setRetry] = useState(0);
@@ -286,19 +310,19 @@ export function AdminApp() {
     const unsubscribe = onAuthStateChanged(auth, async current => {
       const g = ++generation;
       if (!current) { if(mounted){setUser(null);setState('login');}return; }
-      setState('loading');
+      setState('verifying');
       try {
-        await requireAdmin();
+        await withDeadline(requireAdmin(),12000);
         if (mounted && g===generation) {setUser(current);setNote('');setState('authorized');}
       } catch(error) {
-        if (mounted && g===generation) {setUser(null);setNote(friendly(error));setState('error');}
+        if (mounted && g===generation) {setUser(null);setNote(error instanceof Error&&error.message==='Public request timed out'?'Access verification timed out. Check your connection and retry.':friendly(error));setState('error');}
       }
     }, () => {if(mounted){setNote('Authentication could not initialize. Check Firebase setup.');setState('error');}});
     return ()=>{mounted=false;generation++;unsubscribe();};
   },[retry]);
   async function logout() {
     setSigningOut(true);
-    try {await signOut(auth); setNote('');}
+    try {await signOut(auth);setUser(null);setState('login');setNote('');}
     catch(error){setNote(friendly(error));}
     finally{setSigningOut(false);}
   }
@@ -310,11 +334,12 @@ export function AdminApp() {
     catch(error){setNote(friendly(error));setSigningOut(false);}
   }
   if(state==='authorized'&&user)return <Workspace key={user.uid} user={user} back={back.href} leave={leave} logout={()=>void logout()} signingOut={signingOut} authNote={note}/>;
-  return <><header className="tf-header"><a className="tf-brand" href={back.href} onClick={leave}>THANIYE <small>ADMIN</small></a><div className="tf-header-actions"><a className="tf-back" href={back.href} onClick={leave}>Back to website ↗</a>{(state==='authorized'||state==='error')&&<button type="button" className="tf-secondary" disabled={signingOut} onClick={()=>void logout()}><LogOut size={16}/>Sign out</button>}</div></header>
+  return <div className="tf-auth-shell">
+    <header className="tf-header"><a className="tf-brand" href={back.href} onClick={leave}><span className="td-brand-mark"><Sprout size={22} aria-hidden="true"/></span><span>Thaniye<small>Admin workspace</small></span></a><div className="tf-header-actions"><a className="tf-back" href={back.href} onClick={leave}><ArrowLeft size={16}/> Back to website</a></div></header>
     <section className="tf-main">
-      {state==='loading'&&<div className="tf-login"><h1>Verifying access…</h1><p>Checking your administrator role with Firebase.</p></div>}
-      {state==='login'&&<Login message={note}/>}
-      {state==='error'&&<div className="tf-login"><h1>Access unavailable</h1><p role="alert">{note}</p><button type="button" onClick={()=>setRetry(n=>n+1)}>Retry verification</button></div>}
-
-    </section></>;
+      {state==='loading'&&<div className="tf-login tf-login-loading" role="status"><div className="tf-icon"><Loader2 className="tf-spinner" size={24}/></div><h1>Preparing sign in</h1><p>Connecting to Firebase…</p></div>}
+      {(state==='login'||state==='verifying')&&<Login message={note} verifying={state==='verifying'}/>}
+      {state==='error'&&<div className="tf-login"><div className="tf-icon"><ShieldCheck size={24}/></div><h1>Access unavailable</h1><p role="alert" className="tf-login-error">{note}</p><div className="tf-auth-actions"><button type="button" onClick={()=>{setNote('');setState('verifying');setRetry(n=>n+1);}}><RefreshCw size={16}/> Retry verification</button><button type="button" className="tf-secondary" disabled={signingOut} onClick={()=>void logout()}><LogOut size={16}/> Sign out</button></div></div>}
+    </section>
+  </div>;
 }

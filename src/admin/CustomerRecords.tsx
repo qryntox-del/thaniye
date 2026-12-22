@@ -1,0 +1,100 @@
+import { useEffect, useRef, useState } from 'react';
+import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, serverTimestamp, startAfter, updateDoc, type QueryDocumentSnapshot } from 'firebase/firestore';
+import { RefreshCw, Search } from 'lucide-react';
+import { auth, db } from '../lib/firebase';
+import { requireAdmin } from './directoryFirestore';
+import { CUSTOMERS, REQUESTS, parseCustomer, genderLabels, customerError, type CustomerProfile, type RequestStatus } from '../customer/customerStore';
+import { SERVICES_DATA } from '../data/services';
+import type { ProfileRecord } from './directorySchema';
+import './customer-records.css';
+
+const statuses:Record<RequestStatus,string>={awaiting_confirmation:'Awaiting WhatsApp confirmation',received:'Received',resolved:'Resolved',cancelled:'Cancelled'};
+type Row={id:string;data:Record<string,unknown>;customer:CustomerProfile|null};
+const dateLabel=(value:unknown)=>{try{const date=(value as {toDate:()=>Date}).toDate();return new Intl.DateTimeFormat('en-IN',{dateStyle:'medium',timeStyle:'short'}).format(date);}catch{return '—';}};
+const string=(value:unknown)=>typeof value==='string'?value:'';
+export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';profiles:ProfileRecord[]}) {
+  const [rows,setRows]=useState<Row[]>([]);
+  const [search,setSearch]=useState('');
+  const [status,setStatus]=useState('all');
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const [more,setMore]=useState(false);
+  const [drafts,setDrafts]=useState<Record<string,RequestStatus>>({});
+  const [saving,setSaving]=useState<string|null>(null);
+  const cursor=useRef<QueryDocumentSnapshot|null>(null);
+  const generation=useRef(0);
+  const customers=mode==='customers';
+  const collectionName=customers?CUSTOMERS:REQUESTS;
+  async function load(append=false) {
+    const token=++generation.current;
+    setBusy(true);setError('');
+    if(!append){cursor.current=null;setRows([]);setMore(false);setDrafts({});}
+    try {
+      const admin=await requireAdmin();
+      const base=collection(db,collectionName);
+      const snap=await getDocsFromServer(cursor.current&&append?
+        query(base,orderBy('createdAt','desc'),startAfter(cursor.current),limit(50)):
+        query(base,orderBy('createdAt','desc'),limit(50)));
+      const lookup=new Map<string,Promise<CustomerProfile|null>>();
+      const parsed=await Promise.all(snap.docs.map(async item=>{
+        const data=item.data() as Record<string,unknown>;
+        if(customers)return {id:item.id,data,customer:parseCustomer(item.id,data)};
+        const uid=string(data.uid);
+        if(uid&&!lookup.has(uid))lookup.set(uid,getDocFromServer(doc(db,CUSTOMERS,uid)).then(s=>s.exists()?parseCustomer(s.id,s.data()):null));
+        return {id:item.id,data,customer:uid?await lookup.get(uid)??null:null};
+      }));
+      if(token!==generation.current||auth.currentUser?.uid!==admin)return;
+      cursor.current=snap.docs.at(-1)??cursor.current;setMore(snap.size===50);setRows(old=>append?[...old,...parsed]:parsed);
+    }catch(e){if(token===generation.current)setError(customerError(e));}
+    finally{if(token===generation.current)setBusy(false);}
+  }
+  useEffect(()=>{void load();return()=>{generation.current++;};},[mode]);
+  async function findReference() {
+    const id=search.trim();
+    if(customers||busy||saving)return;
+    if(!/^[A-Za-z0-9_-]{1,150}$/.test(id)){setError('Enter the exact request reference from WhatsApp.');return;}
+    const token=++generation.current;
+    setBusy(true);setError('');setRows([]);setMore(false);setDrafts({});setStatus('all');cursor.current=null;
+    try{
+      const admin=await requireAdmin();
+      const snap=await getDocFromServer(doc(db,REQUESTS,id));
+      if(token!==generation.current||auth.currentUser?.uid!==admin)return;
+      if(!snap.exists()){setError('No request found with that reference.');return;}
+      const data=snap.data() as Record<string,unknown>;
+      const uid=string(data.uid);
+      const customerSnap=uid?await getDocFromServer(doc(db,CUSTOMERS,uid)):null;
+      if(token!==generation.current||auth.currentUser?.uid!==admin)return;
+      setRows([{id:snap.id,data,customer:customerSnap?.exists()?parseCustomer(customerSnap.id,customerSnap.data()):null}]);
+    }catch(e){if(token===generation.current)setError(customerError(e));}
+    finally{if(token===generation.current)setBusy(false);}
+  }
+  async function changeStatus(id:string,next:RequestStatus) {
+    if(saving)return;
+    const token=generation.current;
+    setSaving(id);setError('');
+    try{const admin=await requireAdmin();await updateDoc(doc(db,REQUESTS,id),{status:next,updatedAt:serverTimestamp()});
+      if(token!==generation.current||auth.currentUser?.uid!==admin)return;
+      setRows(old=>old.map(row=>row.id===id?{...row,data:{...row.data,status:next}}:row));
+      setDrafts(old=>{const copy={...old};delete copy[id];return copy;});
+    }catch(e){if(token===generation.current)setError(customerError(e));}finally{if(token===generation.current)setSaving(null);}
+  }
+  const serviceLabel=(id:unknown)=>SERVICES_DATA.find(s=>s.id===id)?.title??string(id);
+  const consultantLabel=(id:unknown)=>id?profiles.find(p=>p.id===id)?.fullName??string(id):'Thaniye team';
+  const filtered=rows.filter(r=>(customers||status==='all'||r.data.status===status)&&
+    [r.id,r.customer?.name,r.customer?.phone,r.customer?.careId,serviceLabel(r.data.serviceId),consultantLabel(r.data.consultantId)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+  return <section className="tf-panel tc-admin-records">
+    <div className="tf-top"><div><h2>{customers?'Registered customers':'Customer support requests'}</h2><p>{customers?'Customer profiles and their Care IDs. New mobile numbers are self-reported, not verified.':'Requests are saved before handoff. Mark Received only after the message arrives in the official WhatsApp inbox.'}</p></div><button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void load()}><RefreshCw size={16}/> Refresh</button></div>
+    <div className="tf-filter-row"><label><span><Search size={15}/> Search loaded records</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name, mobile, reference or Care ID"/></label>{!customers&&<label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label>}</div>
+    {!customers&&<button type="button" className="tf-secondary" disabled={busy||!!saving||!search.trim()} onClick={()=>void findReference()}><Search size={15}/> Find exact reference</button>}
+    {error&&<p className="tf-message tf-alert" role="alert">{error}</p>}
+    <p className="tc-admin-count" role="status">{busy?'Loading records…':filtered.length+' shown · '+rows.length+' loaded'}</p>
+    <div className="tc-admin-table-wrap"><table className="tc-admin-table"><thead><tr><th>Customer / Care ID</th><th>Mobile · Gender</th>{customers?<><th>Joined</th><th>Last profile save</th></>:<><th>Service / consultant</th><th>Enquiry</th><th>Created / reference</th><th>Status</th></>}</tr></thead><tbody>
+      {filtered.map(row=><tr key={row.id}><td><strong>{row.customer?.name??'Unavailable'}</strong><small>{row.customer?.careId??('TH-'+string(row.data.uid))}</small></td><td>{row.customer?.phone??'—'}<small>{row.customer?genderLabels[row.customer.gender]:'—'}</small>{customers&&<small>{row.data.consentVersion==='customer-v2'?'Unverified mobile':'Legacy profile'}</small>}</td>
+        {customers?<><td>{dateLabel(row.data.createdAt)}</td><td>{dateLabel(row.data.lastLoginAt)}</td></>:<><td><strong>{serviceLabel(row.data.serviceId)}</strong><small>{consultantLabel(row.data.consultantId)}</small></td><td>{string(row.data.requirement)||'—'}</td><td>{dateLabel(row.data.createdAt)}<small>{row.id}</small></td>
+          <td><div className="tc-admin-status">{statuses[row.data.status as RequestStatus]??'Unknown'}</div><select aria-label={'Status for '+row.id} value={drafts[row.id]??string(row.data.status)} disabled={!!saving||busy} onChange={e=>setDrafts(old=>({...old,[row.id]:e.target.value as RequestStatus}))}>{Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button type="button" className="tf-secondary" disabled={!drafts[row.id]||drafts[row.id]===row.data.status||!!saving||busy} onClick={()=>void changeStatus(row.id,drafts[row.id])}>{saving===row.id?'Saving…':'Save status'}</button></td></>}
+      </tr>)}
+    </tbody></table></div>
+    {!busy&&!filtered.length&&!error&&<p className="tc-admin-count">{rows.length?'No matching records.':'No records yet.'}</p>}
+    {more&&<button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void load(true)}>Load more records</button>}
+  </section>;
+}

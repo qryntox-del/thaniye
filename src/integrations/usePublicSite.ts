@@ -10,7 +10,7 @@ export function usePublicSite(includeGallery = true){
     if(!import.meta.env.VITE_FIREBASE_API_KEY||!import.meta.env.VITE_FIREBASE_PROJECT_ID){setLoading(false);return;}
     let active=true;let generation=0;let lastStart=0;
     const refresh=async()=>{
-      if(Date.now()-lastStart<3000)return;lastStart=Date.now();
+      if(document.hidden||Date.now()-lastStart<10000)return;lastStart=Date.now();
       const g=++generation;
       try{
         const {getSiteContent,listGallery}=await import('../admin/mediaFirestore');
@@ -23,9 +23,9 @@ export function usePublicSite(includeGallery = true){
       finally{if(active&&g===generation)setLoading(false);}
     };
     const offline=()=>{generation++;lastStart=0;setGallery([]);setContent(DEFAULT_SITE);setLoading(false);};
-    void refresh();window.addEventListener('focus',refresh);window.addEventListener('online',refresh);window.addEventListener('offline',offline);
+    void refresh();document.addEventListener('visibilitychange',refresh);window.addEventListener('focus',refresh);window.addEventListener('online',refresh);window.addEventListener('offline',offline);
     const timer=window.setInterval(refresh,120000);
-    return()=>{active=false;generation++;window.clearInterval(timer);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);window.removeEventListener('offline',offline);};
+    return()=>{active=false;generation++;window.clearInterval(timer);document.removeEventListener('visibilitychange',refresh);window.removeEventListener('focus',refresh);window.removeEventListener('online',refresh);window.removeEventListener('offline',offline);};
   },[includeGallery]);
   return {content,gallery,loading};
 }

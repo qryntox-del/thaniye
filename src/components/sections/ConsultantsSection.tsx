@@ -2,7 +2,6 @@ import { useState, type FC } from 'react';
 import type { DirectoryStatus } from '../../integrations/usePublicDirectory';
 import { MessageCircle, UsersRound } from 'lucide-react';
 import { filterActiveConsultants } from '../../integrations/adminAdapter';
-import { trackEngagementEvent } from '../../integrations/analytics';
 import {
   buildGeneralWhatsAppLink,
   buildServiceWhatsAppLink,
@@ -22,6 +21,7 @@ interface ConsultantsSectionProps {
   selectedServiceFilter: ServiceId | 'all';
   onChangeServiceFilter: (filter: ServiceId | 'all') => void;
   onViewProfile: (consultant: ConsultantProfile) => void;
+  onOpenSupport:(serviceId:ServiceId|null)=>void;
 }
 
 export const ConsultantsSection: FC<ConsultantsSectionProps> = ({
@@ -30,7 +30,7 @@ export const ConsultantsSection: FC<ConsultantsSectionProps> = ({
   services,
   selectedServiceFilter,
   onChangeServiceFilter,
-  onViewProfile,
+  onViewProfile,onOpenSupport,
 }) => {
   const [language,setLanguage]=useState('');
   const [query,setQuery]=useState('');
@@ -152,26 +152,14 @@ export const ConsultantsSection: FC<ConsultantsSectionProps> = ({
               <div className="mt-7 flex flex-wrap items-center justify-center gap-3">
                 {emptyStateWhatsApp.isReady &&
                   emptyStateWhatsApp.deepLinkUrl && (
-                    <a
-                      href={emptyStateWhatsApp.deepLinkUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={() => {
-                        trackEngagementEvent({
-                          eventType: 'whatsapp_link_click',
-                          serviceId: selectedService?.id,
-                          destinationType: emptyStateWhatsApp.destinationType,
-                        });
-                      }}
+                    <button type="button" onClick={()=>onOpenSupport(selectedService?.id??null)}
                       className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-full bg-[#657342] px-6 py-2.5 text-sm font-semibold text-[#FFFFFF] transition-colors hover:bg-[#263326]"
                     >
                       <MessageCircle className="h-4 w-4" aria-hidden="true" />
                       <span>
-                        {selectedService
-                          ? `WhatsApp for ${selectedService.title}`
-                          : 'Connect via Thaniye WhatsApp'}
+Get Support
                       </span>
-                    </a>
+                    </button>
                   )}
 
                 {selectedServiceFilter !== 'all' && (

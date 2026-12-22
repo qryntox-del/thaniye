@@ -1,26 +1,24 @@
 import './thaniye-firebase-admin.css';
 import { createElement } from 'react';
 import { createRoot } from 'react-dom/client';
-import { inMemoryPersistence, setPersistence, signOut } from 'firebase/auth';
-import { auth } from './lib/firebase';
 import { AdminApp } from './admin/AdminApp';
 
-const panel = document.createElement('main');
+// Reuse the pre-painted loading screen; the React auth view replaces it.
+const existing = document.getElementById('tf-admin-boot');
+const panel = existing || document.createElement('main');
 panel.id = 'tf-admin';
 document.body.classList.add('tf-admin-route');
-document.body.append(panel);
-panel.textContent = 'Preparing secure sign-in…';
-// A new dashboard entry never reuses a previously persisted admin login.
-window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
-window.addEventListener('pagehide',()=>{panel.hidden=true;});
-(async()=>{
-  try {
-    await auth.authStateReady();
-    await signOut(auth);
-    await setPersistence(auth,inMemoryPersistence);
-    panel.textContent='';
-    createRoot(panel).render(createElement(AdminApp));
-  } catch {
-    panel.textContent='Admin sign-in could not initialize. Reload the page and check Firebase configuration.';
-  }
-})();
+if (!existing) {
+  const loading = document.createElement('div');
+  loading.className = 'tf-boot-status';
+  loading.textContent = 'Preparing admin sign-in…';
+  panel.append(loading);
+  document.body.append(panel);
+}
+// Auth is initialized with in-memory persistence in lib/firebase.ts. No
+// persisted admin session is loaded and no extra sign-out or persistence
+// roundtrip is needed here.
+document.title = 'Thaniye | Admin';
+window.addEventListener('pageshow', event => { if (event.persisted) location.reload(); });
+window.addEventListener('pagehide', () => { panel.hidden = true; });
+createRoot(panel).render(createElement(AdminApp));

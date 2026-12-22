@@ -1,7 +1,6 @@
 import type { FC } from 'react';
 import { MessageCircle } from 'lucide-react';
 import { SITE_CONFIG } from '../../config/siteConfig';
-import { trackEngagementEvent } from '../../integrations/analytics';
 import { buildGeneralWhatsAppLink } from '../../integrations/whatsapp';
 import type { ServiceId, ServiceItem } from '../../types/consultation';
 import { BrandLogo } from '../ui/BrandLogo';
@@ -92,21 +91,12 @@ export const Footer: FC<FooterProps> = ({
                   <p className="text-xs font-medium uppercase tracking-wider text-[#657342]">
                     WhatsApp
                   </p>
-                  <a
-                    href={generalWhatsApp.deepLinkUrl}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => {
-                      trackEngagementEvent({
-                        eventType: 'whatsapp_link_click',
-                        destinationType: 'official_business_general',
-                      });
-                    }}
+                  <button type="button" onClick={onOpenSupport}
                     className="mt-1 inline-flex items-center gap-2 font-semibold text-[#263326] transition-colors hover:text-[#657342]"
                   >
                     <MessageCircle className="h-4 w-4 text-[#657342]" aria-hidden="true" />
                     <span>{generalWhatsApp.displayNumber}</span>
-                  </a>
+                  </button>
                 </div>
               )}
 

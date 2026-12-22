@@ -1,0 +1,118 @@
+import { getApps, initializeApp } from 'firebase/app';
+import { getAuth, setPersistence, browserSessionPersistence, signInAnonymously, type User } from 'firebase/auth';
+import { getFirestore, doc, getDocFromServer, runTransaction, serverTimestamp, collection, setDoc, writeBatch } from 'firebase/firestore';
+import { configureAppCheck } from '../lib/firebaseAppCheck';
+import type { ServiceId } from '../types/consultation';
+
+export const CUSTOMERS = 'thaniye_customers';
+export const REQUESTS = 'thaniye_support_requests';
+export type Gender = 'male' | 'female' | 'prefer-not-to-say';
+export const genderLabels: Record<Gender, string> = { male: 'Male', female: 'Female', 'prefer-not-to-say': 'Prefer not to say' };
+export type CustomerProfile = { uid: string; careId: string; name: string; phone: string; gender: Gender };
+export type RequestStatus = 'awaiting_confirmation' | 'received' | 'resolved' | 'cancelled';
+
+function timed<T>(work:Promise<T>,ms:number,message:string):Promise<T>{
+  return new Promise((resolve,reject)=>{
+    const timer=window.setTimeout(()=>reject(new Error(message)),ms);
+    work.then(value=>{clearTimeout(timer);resolve(value);},error=>{clearTimeout(timer);reject(error);});
+  });
+}
+let connection: ReturnType<typeof connect> | undefined;
+let signingIn: Promise<User> | undefined;
+async function connect() {
+  if (!import.meta.env.VITE_FIREBASE_API_KEY || !import.meta.env.VITE_FIREBASE_PROJECT_ID) throw new Error('Firebase is not configured.');
+  const { default: base } = await import('../lib/firebase');
+  const app = getApps().find(a => a.name === 'thaniye-customer-v8') ?? initializeApp(base.options, 'thaniye-customer-v8');
+  configureAppCheck(app);
+  const auth = getAuth(app);
+  await setPersistence(auth, browserSessionPersistence);
+  return { auth, db: getFirestore(app) };
+}
+export function customerServices() {
+  if (!connection) connection = connect().catch(error => { connection = undefined; throw error; });
+  return connection;
+}
+export function normalizePhone(raw: string) {
+  const value = raw.trim().replace(/[\s()-]/g, '');
+  const normalized = /^[6-9]\d{9}$/.test(value) ? '+91' + value : value;
+  if (!/^\+[1-9]\d{7,14}$/.test(normalized)) throw new Error('Enter a valid mobile number, including the country code if outside India.');
+  return normalized;
+}
+export function parseCustomer(uid: string, data: Record<string, unknown>): CustomerProfile | null {
+  if (data.uid !== uid || data.careId !== 'TH-' + uid || typeof data.name !== 'string' ||
+    typeof data.phone !== 'string' || typeof data.gender !== 'string' || !Object.hasOwn(genderLabels, data.gender)) return null;
+  return { uid, careId: data.careId, name: data.name, phone: data.phone, gender: data.gender as Gender };
+}
+export async function readCustomer(user: User) {
+  if (!user.isAnonymous) throw new Error('A private customer session is required.');
+  const { db, auth } = await customerServices();
+  const snap = await getDocFromServer(doc(db, CUSTOMERS, user.uid));
+  if (auth.currentUser?.uid !== user.uid) throw new Error('Session changed.');
+  if (!snap.exists()) return null;
+  const profile = parseCustomer(user.uid, snap.data());
+  if (!profile || snap.data().consentVersion !== 'customer-v2') throw new Error('Customer profile needs administrator review.');
+  return profile;
+}
+export async function saveCustomer(nameInput: string, phoneInput: string, gender: Gender, onStage: (stage:string)=>void = ()=>{}): Promise<{user:User;profile:CustomerProfile}> {
+  const name = nameInput.trim();
+  const phone=normalizePhone(phoneInput);
+  if (!name || name.length > 80 || !Object.hasOwn(genderLabels, gender)) throw new Error('Check your name, mobile and gender.');
+  onStage('Connecting to Thaniye…');
+  const {auth,db}=await timed(customerServices(),10000,'Could not connect to Firebase. Check your internet connection and configuration, then retry.');
+  await timed(auth.authStateReady(),10000,'The authentication service did not respond. Check the connection and retry.');
+  onStage('Starting your private session…');
+  if (!auth.currentUser && !signingIn) {
+    signingIn=signInAnonymously(auth).then(result=>result.user).finally(()=>{signingIn=undefined;});
+  }
+  const user=auth.currentUser??await timed(signingIn!,15000,'Customer session timed out. Check that Anonymous sign-in is enabled in Firebase, then retry.');
+  if (!user.isAnonymous) throw new Error('Please sign out and start a new customer session.');
+  const profile: CustomerProfile = { uid: user.uid, name, gender, phone, careId: 'TH-' + user.uid };
+  onStage('Saving your details…');
+  await timed(runTransaction(db, async transaction => {
+    const ref = doc(db, CUSTOMERS, user.uid);
+    const old = await transaction.get(ref);
+    const data = { ...profile, consentVersion: 'customer-v2', lastLoginAt: serverTimestamp() };
+    if (old.exists()) {
+      const previous=parseCustomer(user.uid,old.data());
+      if(!previous||previous.name!==name||previous.phone!==phone||previous.gender!==gender)throw new Error('Sign out to use different personal details.');
+      transaction.update(ref,{consentVersion:'customer-v2',lastLoginAt:serverTimestamp()});
+    }
+    else transaction.set(ref, { ...data, createdAt: serverTimestamp() });
+  }),20000,'The database did not confirm the save. Check your connection and V8 Firestore rules, then retry with the same details.');
+  return {user,profile};
+}
+export async function createSupportRequest(profile: CustomerProfile, serviceId: ServiceId, consultantId: string | null, requirement: string, requestId?: string) {
+  const { db, auth } = await customerServices();
+  if (auth.currentUser?.uid !== profile.uid || !auth.currentUser?.isAnonymous) throw new Error('Please log in again.');
+  const ref = requestId ? doc(db, REQUESTS, requestId) : doc(collection(db, REQUESTS));
+  const data = { uid: profile.uid, serviceId, consultantId, requirement: requirement.trim(),
+    status: 'awaiting_confirmation', consentVersion: 'support-v1', createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+  // Enable ONLY after compatibility rules have passed staging tests.
+  if (import.meta.env.VITE_FIREBASE_REQUEST_GUARD === 'true') {
+    const batch = writeBatch(db);
+    batch.set(ref, data);
+    batch.set(doc(db, 'thaniye_request_guards', profile.uid), { requestId: ref.id, lastRequestAt: serverTimestamp() });
+    try { await batch.commit(); }
+    catch (error) {
+      if ((error as {code?: string})?.code === 'permission-denied') {
+        throw new Error('Request could not be saved. If you recently submitted, wait 30 seconds and retry; contact Thaniye if this persists.');
+      }
+      throw error;
+    }
+  } else {
+    await setDoc(ref, data);
+  }
+  return ref.id;
+}
+export function customerError(error: unknown) {
+  const code = (error as {code?: string})?.code;
+  const messages: Record<string,string> = {
+    'auth/too-many-requests': 'Too many attempts. Please try again later.',
+    'auth/operation-not-allowed': 'Firebase Anonymous sign-in is disabled. Enable it in Authentication > Sign-in method.',
+    'auth/admin-restricted-operation': 'Firebase is blocking anonymous sign-in. Enable Anonymous in Authentication > Sign-in method.',
+    'auth/network-request-failed': 'Check your internet connection and try again.',
+    'permission-denied': 'Firestore denied access to customer records. In the same Firebase project, review and publish the V8 customer security rules.',
+    'unavailable': 'Cannot reach Thaniye right now. Please check your connection.',
+  };
+  return (code && messages[code]) || (code ? 'Unable to complete the request (' + code + '). Please try again.' : error instanceof Error ? error.message : 'Something went wrong. Please try again.');
+}

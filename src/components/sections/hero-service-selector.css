@@ -1,0 +1,335 @@
+/* V6: existing service videos as translucent cinematic card backgrounds.
+   Every selector is scoped to this component. The existing hero is unchanged. */
+.ths-selector,
+.ths-selector *,
+.ths-selector *::before,
+.ths-selector *::after {
+  box-sizing: border-box;
+}
+.ths-selector {
+  width: min(100%, 740px);
+  min-width: 0;
+  margin: 1.35rem auto 0;
+  margin-inline: auto;
+  align-self: center;
+  justify-self: center;
+  color: #263326;
+  font-family: inherit;
+  text-align: left;
+  line-height: 1.35;
+}
+.ths-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(10px, 1.2vw, 16px);
+  width: 100%;
+}
+.ths-choice {
+  appearance: none;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: grid;
+  grid-template-columns: 49px minmax(0, 1fr) 24px;
+  align-items: center;
+  align-content: end;
+  gap: 11px;
+  min-width: 0;
+  min-height: 126px;
+  padding: 34px 13px 13px;
+  border: 1px solid #dbe1d3;
+  border-radius: 18px;
+  background: #edf1e7;
+  color: #263326;
+  box-shadow: 0 6px 22px rgba(38,51,38,.075);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color .2s ease, border-color .2s ease, box-shadow .2s ease, transform .2s ease;
+}
+/* Real video and poster occupy the full card. A soft white/ivory scrim
+   makes the moving background translucent while keeping the controls legible. */
+.ths-card-media {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  display: block;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  background: #e7e9de;
+}
+.ths-card-poster,
+.ths-card-video {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  object-fit: cover;
+  object-position: center 42%;
+  pointer-events: none;
+}
+.ths-card-scrim {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg,
+    rgba(250,250,244,.12) 0%,
+    rgba(250,250,244,.30) 29%,
+    rgba(250,250,244,.84) 58%,
+    rgba(250,250,244,.96) 100%);
+  transition: background-color .2s ease;
+}
+.ths-choice-icon,
+.ths-choice-copy,
+.ths-choice-arrow {
+  position: relative;
+  z-index: 1;
+}
+.ths-choice[aria-expanded="true"] .ths-card-scrim {
+  background-color: rgba(230,238,218,.16);
+}
+.ths-motion-actions {
+  display: flex;
+  justify-content: flex-end;
+  align-items: center;
+  margin-top: 5px;
+}
+.ths-motion-control {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 4px 9px;
+  min-height: 28px;
+  border: 1px solid #dce2d5;
+  border-radius: 100px;
+  background: rgba(255,255,255,.94);
+  color: #526237;
+  font: inherit;
+  font-size: .69rem;
+  font-weight: 550;
+  line-height: 1;
+  cursor: pointer;
+}
+.ths-motion-control:focus-visible {
+  outline: 2px solid #657342;
+  outline-offset: 2px;
+}
+.ths-choice-icon {
+  display: grid;
+  place-items: center;
+  width: 49px;
+  height: 49px;
+  border-radius: 50%;
+  background: rgba(238,242,232,.96);
+  color: #4b6039;
+  border: 1px solid #dfe7d7;
+  flex-shrink: 0;
+}
+.ths-choice-copy {
+  display: grid;
+  min-width: 0;
+  gap: 4px;
+}
+.ths-choice-label {
+  display: block;
+  min-width: 0;
+  font-size: .88rem;
+  font-weight: 650;
+  line-height: 1.22;
+  letter-spacing: -.015em;
+  overflow-wrap: anywhere;
+}
+.ths-choice-description {
+  display: block;
+  min-width: 0;
+  font-size: .72rem;
+  font-weight: 450;
+  line-height: 1.3;
+  color: #45523f;
+  overflow-wrap: anywhere;
+}
+.ths-choice-arrow {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: #f3f5ef;
+  color: #61724f;
+  justify-self: end;
+  transition: transform .2s ease, background-color .2s ease;
+}
+.ths-choice[aria-expanded="true"] {
+  background: #f3f6ed;
+  border-color: #869675;
+  box-shadow: 0 6px 20px rgba(38,51,38,.075);
+}
+.ths-choice[aria-expanded="true"] .ths-choice-arrow {
+  background: #e1e8d8;
+  transform: rotate(180deg);
+}
+.ths-choice:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+@media (hover: hover) {
+  .ths-choice:not(:disabled):hover {
+    background: #f9faf5;
+    border-color: #9eac8b;
+    box-shadow: 0 8px 20px rgba(38,51,38,.09);
+    transform: translateY(-2px);
+  }
+  .ths-continue:hover { background: #45552f; }
+}
+.ths-choice:focus-visible,
+.ths-continue:focus-visible {
+  outline: 2px solid #657342;
+  outline-offset: 3px;
+}
+.ths-preview {
+  margin-top: 10px;
+  padding: 14px 16px;
+  border: 1px solid #dce1d4;
+  border-radius: 15px;
+  background: #fff;
+  color: #263326;
+  box-shadow: 0 8px 24px rgba(38,51,38,.07);
+  animation: ths-disclose .18s ease-out;
+}
+.ths-selector .ths-preview-label {
+  margin: 0 0 9px;
+  padding: 0;
+  color: #65715e;
+  font: inherit;
+  font-size: .79rem;
+  font-weight: 600;
+  line-height: 1.25;
+  text-align: left;
+}
+.ths-selector .ths-preview-list {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.ths-selector .ths-preview-list li {
+  position: relative;
+  max-width: 100%;
+  margin: 0;
+  padding: 0 0 0 14px;
+  color: #344232;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 500;
+  line-height: 1.42;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.ths-preview-list li::before {
+  content: '';
+  position: absolute;
+  top: .59em;
+  left: 0;
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: #85936d;
+}
+.ths-selector .ths-more,
+.ths-selector .ths-status {
+  margin: 6px 0 0;
+  padding: 0;
+  font: inherit;
+  font-size: .73rem;
+  color: #65715e;
+  line-height: 1.35;
+  text-align: left;
+}
+.ths-preview-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-top: 11px;
+}
+.ths-preview-footer .ths-more {
+  margin: 0 auto 0 0;
+}
+.ths-continue {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 10px 17px;
+  border: 0;
+  border-radius: 10px;
+  background: #526237;
+  color: #fff;
+  font: inherit;
+  font-size: .82rem;
+  font-weight: 600;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color .2s ease;
+}
+@keyframes ths-disclose {
+  from { opacity: 0; transform: translateY(-3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* Slightly tighter horizontal cards on intermediate desktop widths. */
+@media (min-width: 701px) and (max-width: 950px) {
+  .ths-choice { grid-template-columns: 40px minmax(0, 1fr) 20px; gap: 7px; padding: 30px 10px 10px; }
+  .ths-choice-icon { width: 40px; height: 40px; }
+  .ths-choice-icon svg { width: 23px; height: 23px; }
+  .ths-choice-arrow { width: 20px; height: 20px; }
+}
+/* Keep all three category cards visible while the preview is open, even on phones. */
+@media (max-width: 700px) {
+  .ths-selector { width: min(100%, 430px); margin-top: 1rem; }
+  .ths-choices { gap: 7px; }
+  .ths-choice {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    align-content: center;
+    gap: 5px;
+    min-height: 137px;
+    padding: 16px 5px 9px;
+    border-radius: 13px;
+    text-align: center;
+  }
+  .ths-card-scrim {
+    background: linear-gradient(180deg,
+      rgba(250,250,244,.15) 0%,
+      rgba(250,250,244,.70) 39%,
+      rgba(250,250,244,.94) 70%,
+      rgba(250,250,244,.97) 100%);
+  }
+  .ths-motion-control { min-height: 32px; }
+  .ths-choice-icon { width: 38px; height: 38px; border-radius: 50%; }
+  .ths-choice-icon svg { width: 22px; height: 22px; }
+  .ths-choice-label { font-size: .77rem; line-height: 1.2; }
+  .ths-choice-copy { gap: 3px; }
+  .ths-choice-description { font-size: .66rem; line-height: 1.25; }
+  .ths-choice-arrow { justify-self: center; width: 21px; height: 21px; }
+  .ths-choice-arrow svg { width: 13px; height: 13px; }
+  .ths-preview { margin-top: 8px; padding: 11px 13px; }
+  .ths-selector .ths-preview-list { gap: 6px; }
+  .ths-preview-footer { gap: 8px; }
+  .ths-continue { width: 100%; min-height: 44px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ths-choice, .ths-choice-arrow, .ths-continue { transition: none; }
+  .ths-preview { animation: none; }
+  .ths-card-scrim { transition: none; }
+}

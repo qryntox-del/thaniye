@@ -29,7 +29,7 @@ export function usePublicDirectory(): DirectoryState {
     let generation = 0;
     let lastStart = 0;
     async function refresh() {
-      if (Date.now() - lastStart < 3000) return;
+      if (document.hidden || Date.now() - lastStart < 10000) return;
       lastStart = Date.now();
       const token = ++generation;
       try {
@@ -42,6 +42,7 @@ export function usePublicDirectory(): DirectoryState {
     const offline = () => { generation++; lastStart = 0; setState(fallback('unavailable')); };
     void refresh();
     window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
     window.addEventListener('online', refresh);
     window.addEventListener('offline', offline);
     // Refresh periodically without a persistent listener; withdrawn records
@@ -52,6 +53,7 @@ export function usePublicDirectory(): DirectoryState {
       generation++;
       clearInterval(interval);
       window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
       window.removeEventListener('online', refresh);
       window.removeEventListener('offline', offline);
     };

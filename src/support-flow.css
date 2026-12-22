@@ -90,3 +90,6 @@
 @media (prefers-reduced-motion:reduce) {
   .tsf-sheet *, .tsf-sheet *::before, .tsf-sheet *::after { transition:none !important; }
 }
+.tsf-filter-label{display:grid;gap:6px;margin:0 0 16px;font-size:12px;font-weight:650;color:var(--tsf-muted)}
+.tsf-filter-label select{width:100%;border:1px solid var(--tsf-rule);border-radius:10px;background:#fff;color:var(--tsf-ink);padding:11px 13px;font:inherit;font-size:14px}
+@media(max-width:550px){.tsf-actions{padding-left:0;justify-content:space-between;gap:6px}.tsf-consultant{gap:10px}.tsf-header{padding-top:17px}.tsf-heading h2{font-size:27px}.tsf-connect{font-size:12px;padding:10px 12px}}

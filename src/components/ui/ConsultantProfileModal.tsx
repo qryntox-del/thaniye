@@ -1,13 +1,12 @@
-import { useEffect, useState, type FC } from 'react';
+import { useEffect, type FC } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import {
+  ArrowLeft,
   CheckCircle2,
   Globe,
   MessageCircle,
   X,
 } from 'lucide-react';
-import { trackEngagementEvent } from '../../integrations/analytics';
-import { buildConsultantWhatsAppLink } from '../../integrations/whatsapp';
 import type {
   ConsultantProfile,
   ServiceId,
@@ -21,16 +20,16 @@ interface ConsultantProfileModalProps {
   services: ServiceItem[];
   activeServiceId?: ServiceId;
   onClose: () => void;
+  onBack?: () => void;
+  onRequestSupport:(consultant:ConsultantProfile,serviceId:ServiceId)=>void;
 }
 
 export const ConsultantProfileModal: FC<ConsultantProfileModalProps> = ({
   consultant,
   services,
   activeServiceId,
-  onClose,
+  onClose,onBack,onRequestSupport,
 }) => {
-  const [registration,setRegistration] = useState(false);
-  useEffect(()=>setRegistration(false),[consultant?.id]);
   const shouldReduceMotion = useReducedMotion();
 
   useEffect(() => {
@@ -51,10 +50,6 @@ export const ConsultantProfileModal: FC<ConsultantProfileModalProps> = ({
     ? services.find((s) => s.id === activeServiceId && consultant.serviceIds.includes(s.id)) ??
       services.find((s) => consultant.serviceIds.includes(s.id))
     : undefined;
-
-  const whatsapp = consultant
-    ? buildConsultantWhatsAppLink(consultant, primaryService)
-    : null;
 
   return (
     <AnimatePresence>
@@ -85,7 +80,7 @@ export const ConsultantProfileModal: FC<ConsultantProfileModalProps> = ({
             onClick={(event) => event.stopPropagation()}
             className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[#E2E5D9] bg-[#FAF9F4] p-6 shadow-xl sm:p-8"
           >
-            {!registration && <>
+            {onBack && <button type="button" onClick={onBack} className="mb-4 inline-flex min-h-[40px] items-center gap-2 text-sm font-semibold text-[#556B2F] cursor-pointer hover:underline"><ArrowLeft size={16} aria-hidden="true"/> Back to consultants</button>}
             <div className="flex items-start justify-between gap-4 border-b border-[#E2E5D9] pb-5">
               <div className="flex items-center gap-4">
                 <div className="flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-2xl border border-[#E2E5D9] bg-[#FFFFFF] text-[#556B2F]">
@@ -169,46 +164,9 @@ export const ConsultantProfileModal: FC<ConsultantProfileModalProps> = ({
                 )}
             </div>
 
-            {whatsapp?.fallbackNote && (
-              <p className="mt-4 text-xs text-[#4A5950]">
-                Individual consultant number is unavailable; this connects via{' '}
-                <span className="font-medium text-[#234936]">
-                  {whatsapp.fallbackNote}
-                </span>
-                .
-              </p>
-            )}
-
-            </>}
-            {registration && whatsapp?.deepLinkUrl && (
-              <form key={consultant.id} className="grid gap-5" onSubmit={event => {
-                event.preventDefault();
-                const data = new FormData(event.currentTarget);
-                const name = String(data.get('name') ?? '').trim();
-                if (!name) return;
-                const age = String(data.get('age') ?? '').trim();
-                const url = new URL(whatsapp.deepLinkUrl!);
-                url.searchParams.set('text', [whatsapp.message, 'Name: ' + name, ...(age ? ['Age: ' + age] : []), 'Language: ' + data.get('language')].join('\n'));
-                trackEngagementEvent({eventType:'whatsapp_link_click',serviceId:primaryService?.id,consultantId:consultant.id,destinationType:whatsapp.destinationType});
-                window.location.assign(url.toString());
-              }}>
-                <div className="flex items-start justify-between gap-4">
-                  <div><p className="text-xs uppercase tracking-widest text-[#657342]">Thaniye / Consultation</p><h2 id="consultant-profile-modal-title" className="font-display mt-2 text-3xl text-[#234936]">Request a consultation</h2><p className="mt-2 text-sm text-[#4A5950]">Connect with {consultant.fullName}.</p></div>
-                  <button type="button" onClick={onClose} aria-label="Close consultation form" className="shrink-0 p-2 text-[#234936]"><X size={22}/></button>
-                </div>
-                <label className="text-sm font-medium text-[#234936]">Full name<input className="mt-1 block w-full rounded-none border-0 border-b border-[#AAB49B] bg-transparent px-0 py-3 text-base outline-none focus:border-[#556B2F] focus:ring-0" name="name" placeholder="Your name" autoComplete="name" required maxLength={80} pattern={String.raw`.*\S.*`}/></label>
-                <label className="text-sm font-medium text-[#234936]">Age <span className="font-normal text-[#657342]">(optional)</span><input className="mt-1 block w-full rounded-none border-0 border-b border-[#AAB49B] bg-transparent px-0 py-3 text-base outline-none focus:border-[#556B2F] focus:ring-0" name="age" placeholder="Your age" type="number" min="1" max="120"/></label>
-                <label className="text-sm font-medium text-[#234936]">Preferred language<select className="mt-1 block w-full rounded-none border-0 border-b border-[#AAB49B] bg-transparent px-0 py-3 text-base outline-none focus:border-[#556B2F] focus:ring-0" name="language"><option>Malayalam</option><option>English</option><option>Other</option></select></label>
-                <label className="flex items-start gap-3 text-sm text-[#4A5950]"><input className="mt-1 accent-[#657342]" type="checkbox" required/> <span>I agree to share these details via WhatsApp.</span></label>
-                <button className="odyssey-button odyssey-button-primary w-full" type="submit"><MessageCircle size={17}/> Continue to WhatsApp</button>
-                <p className="text-xs leading-relaxed text-[#4A5950]">Form details are not saved by Thaniye. A WhatsApp draft opens for {whatsapp.mode==='consultant'?consultant.fullName:'the Thaniye support team'}. Please do not share medical or financial records here.</p>
-                <button type="button" className="text-sm text-[#657342] underline underline-offset-4" onClick={()=>setRegistration(false)}>Back to profile</button>
-              </form>
-            )}
-            {!registration && <>
             <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-              {!registration && whatsapp?.isReady && whatsapp.deepLinkUrl && (
-                <button type="button" onClick={()=>setRegistration(true)} className="odyssey-button odyssey-button-primary"><MessageCircle size={17}/> Get support</button>
+              {primaryService && (
+                <button type="button" onClick={()=>onRequestSupport(consultant,primaryService.id)} className="odyssey-button odyssey-button-primary"><MessageCircle size={17}/> Select consultant</button>
               )}
 
               <button
@@ -219,7 +177,6 @@ export const ConsultantProfileModal: FC<ConsultantProfileModalProps> = ({
                 Close
               </button>
             </div>
-            </>}
           </motion.div>
         </motion.div>
       )}

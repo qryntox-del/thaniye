@@ -13,14 +13,14 @@ import mentalPoster from '../../assets/service-cinema/mental-health.webp';
 import lifestyleVideo from '../../assets/service-cinema/lifestyle-coaching.mp4';
 import lifestylePoster from '../../assets/service-cinema/lifestyle-coaching.webp';
 
-interface ServicesSectionProps { services: ServiceItem[]; onFindConsultant: (serviceId: ServiceId) => void }
+interface ServicesSectionProps { services: ServiceItem[]; onFindConsultant: (serviceId: ServiceId) => void; focused?: boolean; selectedTopic?: string | null }
 const illustrations: Partial<Record<ServiceId,{image:string;alt:string;video?:string;poster?:string}>> = {
   'mental-wellness': {image:guidance,video:mentalVideo,poster:mentalPoster,alt:'A woman speaking with a mental health professional in an online consultation'},
   'financial-advisory-support': {image:finances,video:financialVideo,poster:financialPoster,alt:'Animated character reviewing bills and opening a personal finance planner'},
   'lifestyle-coaching': {image:lifestyle,video:lifestyleVideo,poster:lifestylePoster,alt:'A woman welcoming morning sunlight, drinking water and walking into a green garden'},
 };
 
-function ServiceStory({service,onFindConsultant}:{service:ServiceItem;onFindConsultant:(id:ServiceId)=>void}){
+function ServiceStory({service,onFindConsultant,focused=false,selectedTopic}:{service:ServiceItem;onFindConsultant:(id:ServiceId)=>void;focused?:boolean;selectedTopic?:string|null}){
   const ref=useRef<HTMLElement>(null);
   const reduceMotion=useReducedMotion();
   const {scrollYProgress}=useScroll({target:ref,offset:['start end','end start']});
@@ -44,7 +44,10 @@ function ServiceStory({service,onFindConsultant}:{service:ServiceItem;onFindCons
         <div className="service-story-main">
           <h3 id={'service-heading-'+service.id}>{service.title}</h3>
           <p className="service-story-summary">{service.summary}</p>
-          <button type="button" className="odyssey-button odyssey-button-primary service-story-cta" onClick={()=>onFindConsultant(service.id)}>Get support <ArrowUpRight size={18} aria-hidden="true"/></button>
+          {focused && selectedTopic && service.focusAreas.includes(selectedTopic) && (
+            <p className="service-story-summary"><strong>Your selected support:</strong> {selectedTopic}</p>
+          )}
+          <button type="button" className="odyssey-button odyssey-button-primary service-story-cta" onClick={()=>onFindConsultant(service.id)}>Get Support <ArrowUpRight size={18} aria-hidden="true"/></button>
         </div>
         <div className="service-story-details">
           <ul className="service-story-topics">{service.focusAreas.slice(0,3).map((topic,i)=><li key={i}><Check size={16} aria-hidden="true"/>{topic}</li>)}</ul>
@@ -55,12 +58,17 @@ function ServiceStory({service,onFindConsultant}:{service:ServiceItem;onFindCons
     </article>
   );
 }
-export const ServicesSection: FC<ServicesSectionProps> = ({services,onFindConsultant}) => (
+export const ServicesSection: FC<ServicesSectionProps> = ({services,onFindConsultant,focused=false,selectedTopic=null}) => (
   <section id="services" className="client-services service-story-section" aria-labelledby="service-stories-heading">
     <div className="odyssey-content-width">
-      <div className="client-section-intro"><h2 id="service-stories-heading">Support for the way you live.</h2><p>Choose what you need. Every consultation takes place online.</p></div>
+      {focused ? (
+        <h1 id="service-stories-heading" className="sr-only">{services[0]?.title ?? 'Selected service'}</h1>
+      ) : (
+        <div className="client-section-intro"><h2 id="service-stories-heading">Support for the way you live.</h2><p>Choose what you need. Every consultation takes place online.</p></div>
+      )}
       <div className="service-story-list">
-        {services.map(service=><ServiceStory key={service.id} service={service} onFindConsultant={onFindConsultant}/>)}
+        {focused && !services.length && <p role="status">The selected service details are not available yet. Please try again shortly.</p>}
+        {services.map(service=><ServiceStory key={service.id} service={service} onFindConsultant={onFindConsultant} focused={focused} selectedTopic={selectedTopic}/>)}
       </div>
     </div>
   </section>

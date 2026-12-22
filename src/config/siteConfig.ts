@@ -43,7 +43,7 @@ export const SITE_CONFIG = {
       summary:
         'Thaniye respects your privacy and keeps your browsing experience simple and uncluttered.',
       points: [
-        'You can explore services without creating an account. Avoid sharing sensitive health or financial information in your initial WhatsApp enquiry.',
+        'You can explore services without creating a profile. Your consented support details are saved for the authorised care team. Only the request reference is included in the prepared WhatsApp message. Avoid sharing sensitive health or financial information.',
         'This is preliminary information, not the final privacy policy. Data handling, retention and consent details must be approved before live booking.',
       ],
     },

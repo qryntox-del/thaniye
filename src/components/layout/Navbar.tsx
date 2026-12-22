@@ -1,6 +1,6 @@
 import { useEffect, useState, type FC } from 'react';
 import { AnimatePresence, motion, useReducedMotion, useScroll } from 'framer-motion';
-import { ArrowUpRight, Menu, Search, X } from 'lucide-react';
+import { ArrowUpRight, Menu, Search, X, CircleUserRound } from 'lucide-react';
 import { SITE_CONFIG } from '../../config/siteConfig';
 import { BrandLogo } from '../ui/BrandLogo';
 import { CALM_EASE } from '../ui/MotionPrimitives';
@@ -12,9 +12,11 @@ const PRIMARY_NAVIGATION = SITE_CONFIG.navigation.filter(item =>
 
 interface NavbarProps {
   onOpenSupport: () => void;
+  customerName:string|null;
+  onLogin:()=>void;
 }
 
-export const Navbar: FC<NavbarProps> = ({ onOpenSupport }) => {
+export const Navbar: FC<NavbarProps> = ({ onOpenSupport,customerName,onLogin }) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeHref, setActiveHref] = useState<string>('#home');
@@ -88,12 +90,12 @@ export const Navbar: FC<NavbarProps> = ({ onOpenSupport }) => {
           : 'border-b border-transparent bg-[#F7F5EE]/85 backdrop-blur-sm'
       }`}
     >
-      <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-8 lg:px-10">
+      <div className="tc-navbar-row mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-8 lg:px-10">
         <a
           href="/#home"
           onClick={() => handleNavClick('#home')}
           aria-label="Thaniye Home"
-          className="rounded-md focus-visible:outline-offset-4"
+          className="tc-navbar-brand rounded-md focus-visible:outline-offset-4"
         >
           <BrandLogo showTagline />
         </a>
@@ -138,16 +140,17 @@ export const Navbar: FC<NavbarProps> = ({ onOpenSupport }) => {
           })}
         </nav>
 
-        <div className="flex items-center gap-2 sm:gap-3">
-          <button type="button" className="client-search-trigger" onClick={openSearch} aria-label="Search" aria-haspopup="dialog" title="Search"><Search size={21} aria-hidden="true" /></button>
+        <div className="tc-navbar-actions flex items-center gap-2 sm:gap-3">
+          <button type="button" className="client-search-trigger tc-header-search" onClick={openSearch} aria-label="Search" aria-haspopup="dialog" title="Search"><Search size={21} aria-hidden="true" /></button>
+          <button type="button" className="tc-nav-login" aria-label={customerName?customerName+" – Customer dashboard":"Login"} onClick={()=>{setMobileOpen(false);onLogin();}}><CircleUserRound size={17} aria-hidden="true"/><span className="tc-nav-name">{customerName??"Login"}</span></button>
           <motion.button
             type="button"
             onClick={onOpenSupport}
             whileHover={shouldReduceMotion ? undefined : { y: -1.5 }}
             whileTap={shouldReduceMotion ? undefined : { scale: 0.98 }}
-            className="group hidden lg:inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#657342] px-6 py-2.5 text-sm font-medium text-[#F7F5EE] shadow-xs transition-colors duration-200 hover:bg-[#263326] cursor-pointer"
+            className="tc-desktop-support group hidden lg:inline-flex min-h-[44px] items-center gap-2 rounded-full bg-[#657342] px-6 py-2.5 text-sm font-medium text-[#F7F5EE] shadow-xs transition-colors duration-200 hover:bg-[#263326] cursor-pointer"
           >
-            <span>Request session</span>
+            <span>Get Support</span>
             <ArrowUpRight
               className="h-4 w-4 transition-transform duration-200 group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
               aria-hidden="true"
@@ -226,19 +229,7 @@ export const Navbar: FC<NavbarProps> = ({ onOpenSupport }) => {
                   </motion.a>
                 );
               })}
-              <div className="mt-3 border-t border-[#D4D8C8] pt-4">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setMobileOpen(false);
-                    onOpenSupport();
-                  }}
-                  className="flex min-h-[46px] w-full items-center justify-center gap-2 rounded-full bg-[#657342] px-5 py-3 text-sm font-medium text-[#F7F5EE] transition-colors hover:bg-[#263326] cursor-pointer"
-                >
-                  <span>Request session</span>
-                  <ArrowUpRight className="h-4 w-4" aria-hidden="true" />
-                </button>
-              </div>
+              <button type="button" className="tc-drawer-search" onClick={openSearch}><Search size={18}/> Search</button>
             </div>
           </motion.div>
         )}

@@ -6,7 +6,15 @@ let entries = createSearchEntries(SERVICES_DATA);
 
 if (new URLSearchParams(location.search).get('thaniye-admin') === '1') {
   import('./thaniye-firebase-admin.js').catch(() => {
-    document.body.textContent = 'Admin module could not load. Check Firebase configuration and browser console.';
+    const container = document.getElementById('tf-admin') || document.getElementById('tf-admin-boot');
+    if (container) {
+      container.replaceChildren();
+      const message = document.createElement('div');
+      message.className = 'tf-boot-status';
+      message.setAttribute('role', 'alert');
+      message.textContent = 'Admin could not load. Please refresh the page and check Firebase configuration.';
+      container.append(message);
+    }
   });
 } else {
   const root=document.createElement('div');
@@ -158,7 +166,12 @@ if (new URLSearchParams(location.search).get('thaniye-admin') === '1') {
     event.preventDefault();
     // Preserve the existing admin command, without displaying or storing it.
     if(isAdminCommand(input.value)){
-      dialog.close();
+      // Keep the search dialog in place until navigation. Closing it first
+      // revealed the public homepage for a frame on slower devices.
+      input.value='';input.disabled=true;clear.hidden=true;
+      dialog.querySelector('.ts-submit').disabled=true;
+      results.replaceChildren();
+      status.textContent='Opening admin sign-in…';
       const target=new URL(location.href);
       target.hash='';target.searchParams.set('thaniye-admin','1');location.assign(target.href);return;
     }

@@ -1,6 +1,6 @@
 import {useEffect,useMemo,useState,useRef,useId,type FormEvent} from 'react';
 import {InlineDeleteAction} from './InlineDeleteAction';
-import {CalendarDays,Download,MessageCircle,Plus,RefreshCw,AlertCircle} from 'lucide-react';
+import {CalendarDays,Download,MessageCircle,Plus,RefreshCw,AlertCircle,CheckCircle2,UsersRound,ClipboardList,ArrowUpRight,UserRound} from 'lucide-react';
 import {CATEGORIES,STATUSES,STATUS_LABELS,localDate,indiaDateInput,localDateTime,getRange,bucketLabels,summarise,type Category,type Period,type Metric,type EnquiryRecord,type EnquiryStatus} from './dashboardModel';
 import {loadEnquiries,createEnquiry,updateEnquiry,deleteEnquiry} from './dashboardFirestore';
 
@@ -72,7 +72,7 @@ function TrendChart({values,labels,available,metric}:{values:number[];labels:str
     {ticks.map(({l,i})=><text key={i} x={x(i)} y={height-15} textAnchor={i===0?'start':i===labels.length-1?'end':'middle'} fontSize="11" fill="#667263">{l}</text>)}
   </svg>{!available&&<div className="td-chart-empty">Waiting for verified data</div>}{available&&values.every(v=>v===0)&&<div className="td-chart-empty">No recorded enquiries for this selection</div>}</div>;
 }
-export function DashboardOverview({onNavigate}:{onNavigate:(tab:'enquiries')=>void}){
+export function DashboardOverview({onNavigate,publishedConsultants,directoryLoading}:{onNavigate:(tab:'enquiries'|'customers'|'support-requests'|'profiles')=>void;publishedConsultants:number|null;directoryLoading:boolean}){
   const data=useEnquiryData();
   const [metric,setMetric]=useState<Metric>('received');
   const summary=useMemo(()=>summarise(data.records,data.range,data.category,metric),[data.records,data.range,data.category,metric]);
@@ -86,7 +86,12 @@ export function DashboardOverview({onNavigate}:{onNavigate:(tab:'enquiries')=>vo
     const a=document.createElement('a');a.href=url;a.download='thaniye-enquiries-'+data.day+'.csv';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
   }
   return <div className="td-overview td-overview-simple">
-    <div className="td-greeting"><h1>Overview</h1><button type="button" onClick={()=>onNavigate('enquiries')}><Plus size={17}/> Log enquiry</button></div>
+    <div className="td-greeting td-dashboard-title"><div><h1>Dashboard</h1><p>Manage your consultants, customers and enquiries.</p></div><button type="button" onClick={()=>onNavigate('enquiries')}><Plus size={17}/> Log enquiry</button></div>
+    <div className="td-kpi-grid td-kpi-summary">
+      <article className="td-kpi"><div className="td-kpi-top"><span>Recorded enquiries</span><span className="td-square"><MessageCircle size={19}/></span></div><strong>{value(summary.total)}</strong><small>Selected report period</small></article>
+      <article className="td-kpi"><div className="td-kpi-top"><span>Resolved enquiries</span><span className="td-square"><CheckCircle2 size={19}/></span></div><strong>{value(summary.statuses.resolved)}</strong><small>Currently resolved · selected period</small></article>
+      <article className="td-kpi"><div className="td-kpi-top"><span>Published consultants</span><span className="td-square"><UsersRound size={19}/></span></div><strong>{publishedConsultants===null?'—':number(publishedConsultants)}</strong><small>{publishedConsultants!==null?'Visible on the website':directoryLoading?'Loading directory…':'Directory unavailable'}</small></article>
+    </div>
     <section className="td-card td-chart-card td-chart-simple">
       <div className="td-card-heading"><div><h2>Enquiry activity</h2><p>Verified WhatsApp enquiries recorded by your team.</p></div><div className="td-chart-actions">
         <button type="button" className="tf-secondary td-icon-button" aria-label="Refresh graph" title="Refresh graph" onClick={()=>void data.refresh()} disabled={data.loading}><RefreshCw size={17}/></button>
@@ -97,6 +102,11 @@ export function DashboardOverview({onNavigate}:{onNavigate:(tab:'enquiries')=>vo
       <div className="td-chart-value">{value(metric==='received'?summary.total:summary.statuses.resolved)} <small>{metric==='received'?'received':'currently resolved'}</small></div>
       <TrendChart values={summary.buckets} labels={labels} available={data.available} metric={metric}/>
       <div className="td-chart-meta"><span>India time (IST)</span>{metric==='resolved'&&<span>Grouped by original receipt date</span>}</div>
+    </section>
+    <section className="td-shortcuts" aria-label="Quick access">
+      <button type="button" className="td-shortcut" onClick={()=>onNavigate('customers')}><span className="td-square"><UserRound size={19}/></span><span><strong>Customers</strong><small>Registered profiles</small></span><ArrowUpRight size={17}/></button>
+      <button type="button" className="td-shortcut" onClick={()=>onNavigate('support-requests')}><span className="td-square"><ClipboardList size={19}/></span><span><strong>Support requests</strong><small>Review and update status</small></span><ArrowUpRight size={17}/></button>
+      <button type="button" className="td-shortcut" onClick={()=>onNavigate('profiles')}><span className="td-square"><UsersRound size={19}/></span><span><strong>Consultants</strong><small>Manage public profiles</small></span><ArrowUpRight size={17}/></button>
     </section>
   </div>;
 }

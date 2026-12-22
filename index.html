@@ -2,22 +2,40 @@
 <html lang="en" class="scroll-smooth">
   <head>
     <meta charset="UTF-8" />
+    <script>
+      if (new URLSearchParams(location.search).get('thaniye-admin') === '1') {
+        document.documentElement.classList.add('thaniye-admin-entry');
+        const noindex = document.createElement('meta');
+        noindex.name = 'robots';
+        noindex.content = 'noindex, nofollow';
+        document.head.appendChild(noindex);
+      }
+    </script>
+    <style>
+      #tf-admin-boot { display: none; }
+      html.thaniye-admin-entry, html.thaniye-admin-entry body { margin: 0; background: #f5f6f2; }
+      html.thaniye-admin-entry #root { display: none !important; }
+      html.thaniye-admin-entry #tf-admin-boot { display: block; }
+      .tf-boot-status { min-height: 100vh; min-height: 100dvh; display: grid; place-content: center; justify-items: center; gap: 15px; color: #34482f; font: 500 14px system-ui, sans-serif; text-align: center; padding: 24px; box-sizing: border-box; }
+      .tf-boot-mark { display: grid; place-items: center; width: 46px; height: 46px; border-radius: 13px; background: #e4eadb; color: #415638; font: 700 22px Georgia, serif; }
+      .tf-boot-status strong { font-size: 16px; letter-spacing: .12em; }
+      .tf-boot-status p { margin: 0; color: #65705e; }
+    </style>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta
-      name="description"
-      content="THANIYE â€” Online mental wellbeing, financial guidance and lifestyle coaching. You don't have to face it alone."
-    />
-    <title>THANIYE â€” You don't have to face it alone.</title>
+    <meta name="description" content="Explore Thaniye’s online mental wellbeing, financial guidance and healthy living support. Find consultants and request support at your own pace." />
+    <title>Thaniye | Mental Wellbeing, Financial Guidance &amp; Lifestyle Support</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
       href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Manrope:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
-  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <meta name="referrer" content="no-referrer" />
   <meta property="og:type" content="website" />
-  <meta property="og:title" content="THANIYE â€” You donâ€™t have to face it alone" />
-  <meta property="og:description" content="Online wellbeing, financial awareness and lifestyle guidance." />
+  <link rel="canonical" href="https://www.thaniye.com/" />
+  <meta property="og:url" content="https://www.thaniye.com/" />
+  <meta property="og:title" content="Thaniye | Mental Wellbeing, Financial Guidance &amp; Lifestyle Support" />
+  <meta property="og:description" content="Explore Thaniye’s online mental wellbeing, financial guidance and healthy living support. Find consultants and request support at your own pace." />
   <meta name="theme-color" content="#F7F5EE" />
 <link rel="icon" type="image/png" href="/thaniye-logo.png">
 <link rel="manifest" href="/thaniye.webmanifest" />
@@ -25,6 +43,7 @@
 </head>
   <body class="bg-[#FAF9F4] text-[#1C2A22] antialiased selection:bg-[#556B2F]/20 selection:text-[#234936]">
     <div id="root"></div>
+    <div id="tf-admin-boot"><div class="tf-boot-status" role="status"><span class="tf-boot-mark" aria-hidden="true">T</span><strong>THANIYE</strong><p>Preparing admin sign-in…</p></div></div>
     <script type="module" src="/src/main.tsx"></script>
     <script type="module" src="/src/thaniye-search.js"></script>
 </body>

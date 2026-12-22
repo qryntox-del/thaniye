@@ -4,6 +4,7 @@ import { InstallThaniye } from './components/ui/InstallThaniye';
 import './app-experience.css';
 import { HomeDiscovery } from './components/sections/HomeDiscovery';
 import { useEffect, useState } from 'react';
+import { applyPageMetadata } from './integrations/seo';
 import { MotionConfig } from 'framer-motion';
 import { Footer } from './components/layout/Footer';
 import { Navbar } from './components/layout/Navbar';
@@ -12,44 +13,106 @@ import { ConsultantsSection } from './components/sections/ConsultantsSection';
 import { AppointmentSection, FaqSection, HowItWorksSection } from './components/sections/ClientInformationSections';
 import { CtaSection } from './components/sections/CtaSection';
 import { HeroSection } from './components/sections/HeroSection';
+import { isHeroServiceId } from './components/sections/HeroServiceSelector';
 import { ServicesSection } from './components/sections/ServicesSection';
 import { TestimonialsSection } from './components/sections/TestimonialsSection';
 import { ConsultantProfileModal } from './components/ui/ConsultantProfileModal';
+import { SupportFlowModal } from './components/ui/SupportFlowModal';
 import { FloatingWhatsAppButton } from './components/ui/FloatingWhatsAppButton';
 import {
   LegalPlaceholderModal,
   type LegalDocumentKey,
 } from './components/ui/LegalPlaceholderModal';
-import { SupportFlowModal } from './components/ui/SupportFlowModal';
 import { consultationPlatform } from './integrations/adminAdapter';
 import { trackEngagementEvent } from './integrations/analytics';
-import type { ServiceId } from './types/consultation';
+import type { ConsultantProfile, ServiceId } from './types/consultation';
 import { GallerySection } from './components/sections/GallerySection';
 import { usePublicSite } from './integrations/usePublicSite';
 import { useOfficialContact } from './integrations/useOfficialContact';
 import { usePublicDirectory } from './integrations/usePublicDirectory';
+import { useCustomerSession } from './customer/useCustomerSession';
+import { CustomerLoginModal } from './customer/CustomerLoginModal';
+import { CustomerDialog } from './customer/CustomerDialog';
+import { CustomerRequestModal } from './customer/CustomerRequestModal';
+import './customer/customer.css';
+
+type Intent = {kind:'dashboard'} | {kind:'support';serviceId:ServiceId|null} |
+  {kind:'request';serviceId:ServiceId;consultantId:string|null;returnTo:'consultants'|'profile';listServiceId:ServiceId|null;profileFromSupport:boolean};
+
+// Only the three homepage choices opt into the focused service view.
+function readHeroService(): ServiceId | null {
+  if (window.location.pathname.replace(/\/+$/, '') !== '/services') return null;
+  const id = new URLSearchParams(window.location.search).get('service');
+  return isHeroServiceId(id) ? id : null;
+}
 
 export function App() {
   useOfficialContact();
   const [path,setPath] = useState(() => window.location.pathname.replace(/\/+$/, '') || '/');
-  useEffect(() => { const sync=()=>setPath(window.location.pathname.replace(/\/+$/, '') || '/'); window.addEventListener('popstate',sync); return ()=>window.removeEventListener('popstate',sync); },[]);
-  const navigate=(next:string)=>{if(path!==next){window.history.pushState(null,'',next);setPath(next);window.scrollTo(0,0);}};
+  const [heroServiceId, setHeroServiceId] = useState<ServiceId | null>(readHeroService);
+  useEffect(() => { applyPageMetadata(path); }, [path]);
+  // The chosen focus area stays in memory; it is not placed in URLs, storage or analytics.
+  const [heroTopic, setHeroTopic] = useState<string | null>(null);
+  useEffect(() => {
+    const sync = () => {
+      setPath(window.location.pathname.replace(/\/+$/, '') || '/');
+      setHeroServiceId(readHeroService());
+      setHeroTopic(null);
+    };
+    window.addEventListener('popstate', sync);
+    return () => window.removeEventListener('popstate', sync);
+  }, []);
+  const navigate = (next: string) => {
+    if (path !== next || (next === '/services' && heroServiceId)) {
+      window.history.pushState(null, '', next);
+      setPath(next);
+      setHeroServiceId(null);
+      setHeroTopic(null);
+      window.scrollTo(0, 0);
+    }
+  };
+  const openHeroService = (serviceId: ServiceId, topic: string | null) => {
+    if (!isHeroServiceId(serviceId)) return;
+    window.history.pushState(null, '', '/services?service=' + encodeURIComponent(serviceId));
+    setHeroServiceId(serviceId);
+    setHeroTopic(topic);
+    setPath('/services');
+    trackEngagementEvent({ eventType: 'service_selected', serviceId });
+    window.scrollTo(0, 0);
+  };
   const { services, consultants, status: directoryStatus } = usePublicDirectory();
   const testimonials = consultationPlatform.getApprovedTestimonials();
-  const {content,gallery,loading:galleryLoading} = usePublicSite(!['/services','/consultants'].includes(path));
+  const {content,gallery,loading:galleryLoading} = usePublicSite(path === '/');
 
   const [selectedServiceFilter, setSelectedServiceFilter] = useState<
     ServiceId | 'all'
   >('all');
-  const [supportModalOpen, setSupportModalOpen] = useState(false);
-  const [supportInitialServiceId, setSupportInitialServiceId] =
-    useState<ServiceId | null>(null);
 
+  const customer = useCustomerSession();
+  const [loginOpen,setLoginOpen] = useState(false);
+  const [accountMode,setAccountMode] = useState(false);
+  const [initialLoginShown,setInitialLoginShown] = useState(false);
+  const [pending,setPending] = useState<Intent|null>(null);
+  const [supportOpen,setSupportOpen] = useState(false);
+  const [supportServiceId,setSupportServiceId] = useState<ServiceId|null>(null);
+  const [profileFromSupport,setProfileFromSupport] = useState(false);
+  const [profileServiceId,setProfileServiceId] = useState<ServiceId|null>(null);
+  const [request,setRequest] = useState<Extract<Intent,{kind:'request'}>|null>(null);
+  useEffect(()=>{
+    if (['/','/services','/consultants'].includes(path) && !initialLoginShown && customer.ready && new URLSearchParams(location.search).get('thaniye-admin') !== '1') {
+      setInitialLoginShown(true);
+      // Do not prompt again after a saved profile has been restored.
+      if (!customer.profile && !pending) setLoginOpen(true);
+    }
+  },[path,customer.ready,customer.profile,initialLoginShown,pending]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const activeProfile = consultants.find(consultant => consultant.id === activeProfileId) ?? null;
   useEffect(() => {
-    if (activeProfileId && !activeProfile) setActiveProfileId(null);
-  }, [activeProfileId, activeProfile]);
+    if (activeProfileId && !activeProfile && directoryStatus === 'ready') {
+      setActiveProfileId(null);
+      if (profileFromSupport) setSupportOpen(true);
+    }
+  }, [activeProfileId, activeProfile, directoryStatus, profileFromSupport]);
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('thaniye:directory-updated', { detail: { services, consultants } }));
   }, [services, consultants]);
@@ -58,7 +121,10 @@ export function App() {
       const id = (event as CustomEvent<string>).detail;
       if (consultants.some(consultant => consultant.id === id)) {
         setSelectedServiceFilter('all');
-        setSupportModalOpen(false);
+        setRequest(null);
+        setSupportOpen(false);
+        setProfileFromSupport(false);
+        setProfileServiceId(null);
         setActiveProfileId(id);
       }
     };
@@ -68,17 +134,94 @@ export function App() {
   const [activeLegalDoc, setActiveLegalDoc] =
     useState<LegalDocumentKey | null>(null);
 
-  const openSupportFlow = (serviceId: ServiceId | null = null) => {
-    if (serviceId) {
-      setSelectedServiceFilter(serviceId);
-      trackEngagementEvent({
-        eventType: 'service_selected',
-        serviceId,
-      });
-    }
-    setSupportInitialServiceId(serviceId);
-    setSupportModalOpen(true);
+  const openPublicProfile=(consultant:ConsultantProfile,serviceId:ServiceId|null=null)=>{
+    setSupportOpen(false);
+    setRequest(null);
+    setProfileFromSupport(false);
+    setProfileServiceId(serviceId);
+    setActiveProfileId(consultant.id);
   };
+
+  const resumeIntent=(intent:Intent)=>{
+    if(intent.kind==='dashboard'){
+      setAccountMode(true);setLoginOpen(true);
+    }else{
+      setAccountMode(false);setLoginOpen(false);
+      if(intent.kind==='support'){
+        setSupportServiceId(intent.serviceId);
+        setSupportOpen(true);
+      }else setRequest(intent);
+    }
+  };
+
+  // A saved server-side profile is the only login gate. No page-local
+  // "continued" flag: that flag was lost on every full page reload.
+  const openIntent = (intent:Intent) => {
+    setActiveProfileId(null);
+    setRequest(null);
+    setSupportOpen(false);
+    setAccountMode(false);
+    setLoginOpen(false);
+    if (customer.ready && customer.profile) {
+      setPending(null);
+      resumeIntent(intent);
+      return;
+    }
+    setPending(intent);
+    // Wait for Firebase's restored session before displaying a login form.
+    if(customer.ready) setLoginOpen(true);
+  };
+  const openSupportFlow = (serviceId:ServiceId|null=null) => {
+    const selected=serviceId??heroServiceId;
+    if(selected) trackEngagementEvent({eventType:'service_selected',serviceId:selected});
+    openIntent({kind:'support',serviceId:selected});
+  };
+  const openRegistration = (serviceId:ServiceId,consultant:ConsultantProfile|null,fromProfile=false) => {
+    openIntent({
+      kind:'request',serviceId,consultantId:consultant?.id??null,
+      returnTo:fromProfile?'profile':'consultants',
+      listServiceId:fromProfile&&!profileFromSupport?serviceId:supportServiceId,
+      profileFromSupport:fromProfile&&profileFromSupport,
+    });
+  };
+  const viewSupportProfile=(consultant:ConsultantProfile,serviceId:ServiceId)=>{
+    setSupportOpen(false);
+    setProfileFromSupport(true);
+    setProfileServiceId(serviceId);
+    setActiveProfileId(consultant.id);
+  };
+  const backToConsultants=()=>{
+    setActiveProfileId(null);
+    setRequest(null);
+    setSupportOpen(true);
+  };
+  const backFromRequest=()=>{
+    if(!request)return;
+    setRequest(null);
+    setSupportServiceId(request.listServiceId);
+    if(request.returnTo==='profile'&&request.consultantId&&consultants.some(c=>c.id===request.consultantId&&c.isActive)){
+      setProfileFromSupport(request.profileFromSupport);
+      setProfileServiceId(request.serviceId);
+      setActiveProfileId(request.consultantId);
+    }else setSupportOpen(true);
+  };
+  useEffect(()=>{
+    if(!customer.ready) return;
+    if(customer.profile){
+      if(pending){
+        setPending(null);
+        resumeIntent(pending);
+      }else if(loginOpen&&!accountMode){
+        // Newly completed login or a recovered session: close the entry form.
+        setLoginOpen(false);
+      }
+    }else if(pending){
+      setAccountMode(false);setLoginOpen(true);
+    }
+  },[customer.ready,customer.profile,pending,loginOpen,accountMode]);
+  const closeLogin=()=>{setLoginOpen(false);setPending(null);setAccountMode(false);};
+  const openDashboard=()=>openIntent({kind:'dashboard'});
+  const customerFirstName=customer.profile?.name.trim().split(/\s+/)[0]??null;
 
   return (
     <MotionConfig reducedMotion="user">
@@ -90,20 +233,24 @@ export function App() {
           Skip to main content
         </a>
 
-        <Navbar onOpenSupport={() => openSupportFlow(null)} />
+        <Navbar onOpenSupport={() => openSupportFlow(null)} customerName={customerFirstName} onLogin={openDashboard} />
 
         <PremiumMotion path={path} />
         <main id="main-content" className="thaniye-page-motion">
           {path === '/services' ? (
             <>
-              <div className="mx-auto max-w-7xl px-6 pb-4 pt-16 text-center">
-                <h1 className="font-serif text-4xl md:text-6xl">
-                  Our Exclusive Services
-                </h1>
-              </div>
+              {!heroServiceId && (
+                <div className="mx-auto max-w-7xl px-6 pb-4 pt-16 text-center">
+                  <h1 className="font-serif text-4xl md:text-6xl">
+                    Our Exclusive Services
+                  </h1>
+                </div>
+              )}
 
               <ServicesSection
-                services={services}
+                services={heroServiceId ? services.filter(service => service.id === heroServiceId) : services}
+                focused={Boolean(heroServiceId)}
+                selectedTopic={heroTopic}
                 onFindConsultant={(serviceId) => openSupportFlow(serviceId)}
               />
             </>
@@ -115,16 +262,17 @@ export function App() {
             services={services}
             selectedServiceFilter={selectedServiceFilter}
             onChangeServiceFilter={setSelectedServiceFilter}
-            onViewProfile={(consultant) => setActiveProfileId(consultant.id)}
+            onViewProfile={(consultant) => openPublicProfile(consultant, selectedServiceFilter==='all'?null:selectedServiceFilter)}
+            onOpenSupport={openSupportFlow}
           />
 
             </>
-          ) : (
+          ) : path === '/' ? (
             <>
-          <HeroSection summary={content.heroText} onConnectClick={() => openSupportFlow(null)} />
+          <HeroSection summary={content.heroText} onConnectClick={() => openSupportFlow(null)} services={services} onSelectService={openHeroService} />
 
           <AboutSection content={content} />
-          <HomeDiscovery services={services} consultants={consultants} onViewProfile={c => setActiveProfileId(c.id)} />
+          <HomeDiscovery services={services} consultants={consultants} onViewProfile={c => openPublicProfile(c)} />
           <HowItWorksSection />
           <AppointmentSection onOpenSupport={() => openSupportFlow(null)} />
           <GallerySection records={gallery} loading={galleryLoading} />
@@ -135,6 +283,12 @@ export function App() {
           <CtaSection onOpenSupport={() => openSupportFlow(null)} />
         
             </>
+          ) : (
+            <section className="mx-auto max-w-3xl px-6 py-24 text-center">
+              <h1 className="font-serif text-4xl">Page not found</h1>
+              <p className="mt-4">This page is unavailable.</p>
+              <a href="/" className="mt-6 inline-block underline">Return to Thaniye</a>
+            </section>
           )}
 </main>
 
@@ -146,21 +300,25 @@ export function App() {
         />
 
         <SupportFlowModal
-          isOpen={supportModalOpen}
-          initialServiceId={supportInitialServiceId}
+          isOpen={supportOpen && customer.ready && !!customer.profile && !loginOpen}
+          initialServiceId={supportServiceId}
           services={services}
           consultants={consultants}
-          onClose={() => setSupportModalOpen(false)}
-          onViewProfile={(consultant) => { setSupportModalOpen(false); setActiveProfileId(consultant.id); }}
+          directoryStatus={directoryStatus}
+          onServiceChange={setSupportServiceId}
+          onClose={()=>setSupportOpen(false)}
+          onViewProfile={viewSupportProfile}
+          onRequestTeam={serviceId=>openRegistration(serviceId,null)}
+          onSelectConsultant={(consultant,serviceId)=>openRegistration(serviceId,consultant)}
         />
 
         <ConsultantProfileModal
           consultant={activeProfile}
           services={services}
-          activeServiceId={
-            selectedServiceFilter === 'all' ? undefined : selectedServiceFilter
-          }
+          activeServiceId={profileServiceId??undefined}
           onClose={() => setActiveProfileId(null)}
+          onBack={profileFromSupport?backToConsultants:undefined}
+          onRequestSupport={(consultant,serviceId)=>openRegistration(serviceId,consultant,true)}
         />
 
         <LegalPlaceholderModal
@@ -169,8 +327,17 @@ export function App() {
         />
 
         <InstallThaniye />
-        <FloatingWhatsAppButton />
-        <AppNavigation path={path} onNavigate={navigate} onSupport={()=>openSupportFlow(null)} />
+        {pending && !customer.ready && !loginOpen && <CustomerDialog title="Checking your session" description="Restoring your Thaniye account…" onClose={()=>setPending(null)}><p className="tc-note" role="status">Please wait a moment.</p></CustomerDialog>}
+        {loginOpen && customer.ready && customer.user && !customer.profile && customer.error
+          ? <CustomerDialog title="Could not restore your account" description="Your saved details could not be loaded. Please retry your connection." onClose={closeLogin}><p className="tc-error" role="alert">{customer.error}</p><button className="tc-primary" type="button" onClick={()=>location.reload()}>Retry session</button></CustomerDialog>
+          : loginOpen && <CustomerLoginModal key={accountMode?'dashboard':'login'} profile={customer.profile} dashboard={accountMode} onClose={closeLogin}
+          onComplete={customer.accept} onLogout={async()=>{await customer.logout();setSupportOpen(false);setRequest(null);setActiveProfileId(null);setPending(null);setAccountMode(false);setLoginOpen(false);}}/>}
+        {request && customer.ready && customer.profile && !loginOpen &&
+          <CustomerRequestModal key={(request.serviceId??'all')+':'+(request.consultantId??'team')} profile={customer.profile}
+            services={services} consultants={consultants} initialServiceId={request.serviceId} initialConsultantId={request.consultantId}
+            initialTopic={request.serviceId===heroServiceId?heroTopic:null} onBack={backFromRequest} onClose={()=>setRequest(null)}/>}
+        <FloatingWhatsAppButton onOpenSupport={()=>openSupportFlow(null)} />
+        <AppNavigation path={path} onNavigate={navigate} onDashboard={openDashboard} />
       </div>
     </MotionConfig>
   );

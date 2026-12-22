@@ -1,13 +1,12 @@
 import { useEffect, useRef, useState, type FC } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ArrowLeft, ArrowRight, ChevronRight, MessageCircle, UsersRound, X } from 'lucide-react';
+import { ArrowRight, MessageCircle, UsersRound, X } from 'lucide-react';
 import { filterActiveConsultants } from '../../integrations/adminAdapter';
 import { trackEngagementEvent } from '../../integrations/analytics';
-import { buildConsultantWhatsAppLink, buildServiceWhatsAppLink } from '../../integrations/whatsapp';
+import { buildServiceWhatsAppLink } from '../../integrations/whatsapp';
 import type { AvailabilityStatus, ConsultantProfile, ServiceId, ServiceItem } from '../../types/consultation';
 import { CALM_EASE } from './MotionPrimitives';
 import { MediaImage } from './MediaImage';
-import { ServiceIcon } from './ServiceIcon';
 import '../../support-flow.css';
 
 interface SupportFlowModalProps {
@@ -15,8 +14,12 @@ interface SupportFlowModalProps {
   initialServiceId: ServiceId | null;
   services: ServiceItem[];
   consultants: ConsultantProfile[];
+  directoryStatus?: 'loading'|'ready'|'unavailable';
+  onServiceChange?: (id:ServiceId|null)=>void;
   onClose: () => void;
-  onViewProfile: (consultant: ConsultantProfile) => void;
+  onViewProfile: (consultant: ConsultantProfile,serviceId:ServiceId) => void;
+  onRequestTeam:(serviceId:ServiceId)=>void;
+  onSelectConsultant:(consultant:ConsultantProfile,serviceId:ServiceId)=>void;
 }
 
 const availabilityLabels: Record<AvailabilityStatus, string> = {
@@ -32,12 +35,12 @@ const formatFee = (fee: number) => new Intl.NumberFormat('en-IN', {
   minimumFractionDigits: 0,
 }).format(fee);
 
-function SupportConsultantRow({ consultant, service, onViewProfile }: {
+function SupportConsultantRow({ consultant, service, onViewProfile,onSelect }: {
   consultant: ConsultantProfile;
   service: ServiceItem;
   onViewProfile: (consultant: ConsultantProfile) => void;
+  onSelect:(consultant:ConsultantProfile)=>void;
 }) {
-  const whatsapp = buildConsultantWhatsAppLink(consultant, service);
   const hasFee = consultant.feeInr != null;
   return (
     <li className="tsf-consultant">
@@ -57,9 +60,7 @@ function SupportConsultantRow({ consultant, service, onViewProfile }: {
         </div>
       </div>
       <div className="tsf-actions">
-        {whatsapp.isReady && whatsapp.deepLinkUrl && (
-          <button type="button" className="tsf-connect" onClick={()=>onViewProfile(consultant)}>Get support</button>
-        )}
+        <button type="button" className="tsf-connect" onClick={()=>onSelect(consultant)}>Select consultant</button>
         <button type="button" className="tsf-profile-link"
           aria-label={'View profile of ' + consultant.fullName}
           onClick={() => {
@@ -74,7 +75,7 @@ function SupportConsultantRow({ consultant, service, onViewProfile }: {
 }
 
 export const SupportFlowModal: FC<SupportFlowModalProps> = ({
-  isOpen, initialServiceId, services, consultants, onClose, onViewProfile,
+  isOpen, initialServiceId, services, consultants, directoryStatus='ready', onServiceChange, onClose, onViewProfile,onRequestTeam,onSelectConsultant,
 }) => {
   const reduced = useReducedMotion();
   const [selectedServiceId, setSelectedServiceId] = useState<ServiceId | null>(initialServiceId);
@@ -94,7 +95,7 @@ export const SupportFlowModal: FC<SupportFlowModalProps> = ({
     : null;
   const matchingConsultants = activeService
     ? filterActiveConsultants(consultants, activeService.id)
-    : [];
+    : filterActiveConsultants(consultants);
   const serviceWhatsApp = activeService ? buildServiceWhatsAppLink(activeService) : null;
 
   useEffect(() => {
@@ -113,7 +114,7 @@ export const SupportFlowModal: FC<SupportFlowModalProps> = ({
       const dialog = dialogRef.current;
       if (!dialog) return;
       const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), a[href], input:not([disabled]), [tabindex="0"]',
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex="0"]',
       )).filter(el => el.getClientRects().length > 0);
       if (controls.length === 0) {
         event.preventDefault();
@@ -142,8 +143,8 @@ export const SupportFlowModal: FC<SupportFlowModalProps> = ({
   const chooseService = (id: ServiceId | null) => {
     if (id) trackEngagementEvent({ eventType: 'service_selected', serviceId: id });
     setSelectedServiceId(id);
+    onServiceChange?.(id);
     if (bodyRef.current) bodyRef.current.scrollTop = 0;
-    titleRef.current?.focus({ preventScroll: true });
   };
 
   return (
@@ -160,70 +161,42 @@ export const SupportFlowModal: FC<SupportFlowModalProps> = ({
             onClick={event => event.stopPropagation()}>
             <header className="tsf-header">
               <div className="tsf-heading">
-                {activeService && (
-                  <button type="button" className="tsf-back" onClick={() => chooseService(null)}>
-                    <ArrowLeft size={16} aria-hidden="true" /> All services
-                  </button>
-                )}
                 <h2 ref={titleRef} id="support-flow-modal-title" tabIndex={-1}>
-                  {activeService ? activeService.title : 'How can we support you?'}
+                  Choose your consultant
                 </h2>
-                <p>{activeService ? 'Choose a consultant to connect with.' : 'Choose the support that feels right for you.'}</p>
+                <p>View a profile or select your preferred consultant.</p>
               </div>
               <button type="button" className="tsf-close" onClick={onClose} aria-label="Close support selection dialog">
                 <X size={22} strokeWidth={1.8} aria-hidden="true" />
               </button>
             </header>
             <div className="tsf-body" ref={bodyRef}>
-              {!activeService ? (
-                <motion.ul key="services" className="tsf-list tsf-service-list"
-                  initial={reduced ? false : { opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }}
-                  transition={{ duration: reduced ? 0 : 0.18 }}>
-                  {services.map(service => (
-                    <li key={service.id}>
-                      <button type="button" className="tsf-service" onClick={() => chooseService(service.id)}>
-                        <span className="tsf-service-icon"><ServiceIcon name={service.iconName} className="tsf-service-svg" /></span>
-                        <span className="tsf-service-copy"><strong>{service.title}</strong><span>{service.shortTag}</span></span>
-                        <ChevronRight size={20} strokeWidth={1.7} className="tsf-chevron" aria-hidden="true" />
-                      </button>
-                    </li>
-                  ))}
-                  {!services.length && <li className="tsf-empty">Services are currently unavailable.</li>}
-                </motion.ul>
-              ) : (
-                <motion.div key={activeService.id} initial={reduced ? false : { opacity: 0, y: 5 }}
-                  animate={{ opacity: 1, y: 0 }} transition={{ duration: reduced ? 0 : 0.18 }}>
-                  {matchingConsultants.length ? (
-                    <ul className="tsf-list" aria-label="Consultants">
-                      {matchingConsultants.map(consultant => (
-                        <SupportConsultantRow key={consultant.id} consultant={consultant}
-                          service={activeService} onViewProfile={profile => {
-                            profileTransition.current = true;
-                            onClose();
-                            onViewProfile(profile);
-                            requestAnimationFrame(() => {
-                              document.querySelector<HTMLElement>('[aria-label="Close consultant profile"]')?.focus({ preventScroll: true });
-                            });
-                          }} />
-                      ))}
-                    </ul>
-                  ) : (
-                    <div className="tsf-empty">
-                      <UsersRound size={30} strokeWidth={1.6} aria-hidden="true" />
-                      <h3>Let's find the right support.</h3>
-                      <p>No consultant profiles are currently listed for this service. Contact our team to ask about availability.</p>
-                      {serviceWhatsApp?.isReady && serviceWhatsApp.deepLinkUrl && (
-                        <a href={serviceWhatsApp.deepLinkUrl} target="_blank" rel="noopener noreferrer" className="tsf-connect"
-                          onClick={() => trackEngagementEvent({
-                            eventType: 'whatsapp_link_click', serviceId: activeService.id,
-                            destinationType: serviceWhatsApp.destinationType,
-                          })}>
-                          <MessageCircle size={17} aria-hidden="true" /> Connect on WhatsApp
-                        </a>
-                      )}
-                    </div>
-                  )}
-                </motion.div>
+              <label className="tsf-filter-label">Service
+                <select value={selectedServiceId??''} onChange={event=>chooseService((event.target.value||null) as ServiceId|null)}>
+                  <option value="">All services</option>
+                  {services.map(service=><option key={service.id} value={service.id}>{service.title}</option>)}
+                </select>
+              </label>
+              {directoryStatus==='loading' ? (<p className="tsf-empty" role="status">Loading consultant profiles…</p>) : matchingConsultants.length ? (
+                <ul className="tsf-list" aria-label="Consultants">
+                  {matchingConsultants.map(consultant=>{
+                    const service=activeService??services.find(s=>consultant.serviceIds.includes(s.id));
+                    if(!service)return null;
+                    return <SupportConsultantRow key={consultant.id} consultant={consultant} service={service}
+                      onSelect={profile=>{profileTransition.current=true;onClose();onSelectConsultant(profile,service.id);}}
+                      onViewProfile={profile=>{
+                        profileTransition.current=true;onClose();onViewProfile(profile,service.id);
+                        requestAnimationFrame(()=>document.querySelector<HTMLElement>('[aria-label="Close consultant profile"]')?.focus({preventScroll:true}));
+                      }}/>;
+                  })}
+                </ul>
+              ):(
+                <div className="tsf-empty">
+                  <UsersRound size={30} strokeWidth={1.6} aria-hidden="true"/>
+                  <h3>{directoryStatus==='unavailable'?'Consultant directory temporarily unavailable':'No consultants currently listed'}</h3>
+                  <p>Choose a service to enquire with the Thaniye care team.</p>
+                  {activeService&&serviceWhatsApp?.isReady&&<button type="button" className="tsf-connect" onClick={()=>{profileTransition.current=true;onRequestTeam(activeService.id);}}><MessageCircle size={17}/> Contact care team</button>}
+                </div>
               )}
             </div>
             <footer className="tsf-footer">
@@ -233,7 +206,7 @@ export const SupportFlowModal: FC<SupportFlowModalProps> = ({
                   {serviceWhatsApp?.isReady && <p>Thaniye support · {serviceWhatsApp.displayNumber}</p>}
                   {activeService.scopeNote && <p className="tsf-scope">{activeService.scopeNote}</p>}
                 </>
-              ) : <p>Online consultations. No registration needed to enquire.</p>}
+              ) : <p>Online consultations. Choose the service you need.</p>}
             </footer>
           </motion.div>
         </motion.div>
