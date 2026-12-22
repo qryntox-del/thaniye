@@ -338,7 +338,7 @@ service cloud.firestore {
         get(/databases/$(database)/documents/thaniye_customers/$(d.uid)).data.consentVersion == 'customer-v2' &&
         thV8ValidService(d.serviceId) && thV8ValidConsultant(d.consultantId,d.serviceId) &&
         d.requirement is string && d.requirement.size() <= 280 &&
-        d.status == 'awaiting_confirmation' && d.consentVersion in ['support-v1','support-v2'] &&
+        d.status == 'awaiting_confirmation' && d.consentVersion in ['support-v1','support-v2','support-v3'] &&
         d.createdAt == request.time && d.updatedAt == request.time;
     }
     match /thaniye_support_requests/{id} {

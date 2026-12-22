@@ -17,7 +17,7 @@ import type { ServiceId } from '../types/consultation';
 import { PhotoPicker } from './PhotoPicker';
 import { MediaManager, SiteEditor } from './MediaManager';
 import type { PreparedMedia } from './mediaSchema';
-import {DashboardOverview, EnquiryManager} from './DashboardOverview';
+import {DashboardOverview} from './DashboardOverview';
 import {ContactSettings} from './ContactSettings';
 import {CustomerRecords} from './CustomerRecords';
 import {withDeadline} from '../integrations/publicRequest';
@@ -25,7 +25,7 @@ import {withDeadline} from '../integrations/publicRequest';
 const fixedEmail = (import.meta.env.VITE_FIREBASE_ADMIN_EMAIL || '').trim();
 const availability = [
   ['by-appointment', 'By appointment'],
-  ['available', 'Accepting enquiries'],
+  ['available', 'Accepting requests'],
   ['unavailable', 'Currently unavailable'],
 ] as const;
 
@@ -100,10 +100,10 @@ function ProfileEditor({ record, onCancel, onSaved }: {
     if (busy || photoBusy || confirmation.pending) return;
     const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
     const status: PublicationStatus = submitter?.value === 'published' ? 'published' : 'draft';
-    const candidate = { ...fields, status };
+    const candidate = { ...fields, feeInr: null, status };
     const errors = validateProfile(candidate);
     if (errors.length) { setNote(errors.join(' ')); return; }
-    if (status === 'published' && !await confirmation.ask('Publish this verified profile and approved fee publicly on THANIYE?','Publish profile')) return;
+    if (status === 'published' && !await confirmation.ask('Publish this verified profile publicly on THANIYE?','Publish profile')) return;
     if (record?.status === 'published' && status === 'draft' && !await confirmation.ask('Save as a private draft and remove this profile from the public website?','Unpublish')) return;
     setBusy(true); setNote('Saving to Firestore…');
     try {
@@ -127,7 +127,7 @@ function ProfileEditor({ record, onCancel, onSaved }: {
         <div className="tf-form-grid">
           <label className="tf-wide">Qualifications<textarea rows={2} maxLength={1000} placeholder="One qualification per line" value={fields.qualificationsText} onChange={e=>change('qualificationsText',e.target.value)} /></label>
           <label className="tf-wide">About consultant<textarea rows={3} maxLength={1200} value={fields.bio} onChange={e=>change('bio',e.target.value)} /></label>
-          <label>Session fee (₹)<input type="number" min={0} max={100000} step={1} placeholder="Confirm later" value={fields.feeInr??''} onChange={e=>change('feeInr',number(e.target.value))}/></label>
+
           <label>Availability<select value={fields.availabilityStatus} onChange={e=>change('availabilityStatus',e.target.value as ProfileFields['availabilityStatus'])}>{availability.map(([v,l])=><option value={v} key={v}>{l}</option>)}</select></label>
         </div>
         <details className="tf-optional"><summary>More details (optional)</summary><div className="tf-form-grid">
@@ -139,7 +139,7 @@ function ProfileEditor({ record, onCancel, onSaved }: {
         <fieldset className="tf-checks"><legend>Publication approval</legend>
           <label className="tf-check"><input type="checkbox" checked={fields.verified} onChange={e=>change('verified',e.target.checked)}/> Qualifications and scope verified.</label>
           <label className="tf-check"><input type="checkbox" checked={fields.publicationConsent} onChange={e=>change('publicationConsent',e.target.checked)}/> Approved to publish this profile and photo.</label>
-          <p>Both confirmations are required to publish. All enquiries use the official THANIYE number.</p>
+          <p>Both confirmations are required to publish. All support requests use the official THANIYE number.</p>
         </fieldset>
         <div className="tf-actions">
           <button type="submit" disabled={photoBusy} value="draft" className="tf-secondary">{record?.status==='published' ? 'Save draft & unpublish' : 'Save as draft'}</button>
@@ -186,10 +186,10 @@ function ServiceEditor({ id, record, onSaved }: { id: ServiceId; record?: Servic
   </section>;
 }
 
-type DashboardTab='overview'|'enquiries'|'customers'|'support-requests'|'profiles'|'services'|'gallery'|'settings';
-const navigation=[{id:'overview',label:'Dashboard',icon:LayoutDashboard},{id:'enquiries',label:'Enquiries',icon:MessageCircle},{id:'customers',label:'Customer Details',icon:CircleUserRound},{id:'support-requests',label:'Support requests',icon:MessageCircle},{id:'profiles',label:'Consultants',icon:UsersRound},{id:'services',label:'Services',icon:Layers3},{id:'gallery',label:'Gallery',icon:Image},{id:'settings',label:'Settings',icon:Settings2}] as const;
+type DashboardTab='overview'|'customers'|'support-requests'|'profiles'|'services'|'gallery'|'settings';
+const navigation=[{id:'overview',label:'Dashboard',icon:LayoutDashboard},{id:'customers',label:'Customer Details',icon:CircleUserRound},{id:'support-requests',label:'Support requests',icon:MessageCircle},{id:'profiles',label:'Consultants',icon:UsersRound},{id:'services',label:'Services',icon:Layers3},{id:'gallery',label:'Gallery',icon:Image},{id:'settings',label:'Settings',icon:Settings2}] as const;
 const navGroups=[
-  {label:'Workspace', ids:['overview','enquiries','customers','support-requests']},
+  {label:'Workspace', ids:['overview','customers','support-requests']},
   {label:'Directory', ids:['profiles','services']},
   {label:'Website', ids:['gallery','settings']},
 ] as const;
@@ -272,11 +272,10 @@ function Workspace({ user,back,leave,logout,signingOut,authNote }: { user: User;
       <header className="td-topbar"><div className="td-breadcrumb"><button type="button" className="td-mobile-menu" aria-expanded={sidebarOpen} aria-controls="td-sidebar" aria-label="Open navigation" onClick={()=>setSidebarOpen(v=>!v)}><Menu size={22}/></button><strong>{pageTitle}</strong></div><div className="td-topbar-right"><a className="td-topbar-exit" href={back} onClick={leave} aria-label="View website"><ExternalLink size={16}/><span>View website</span></a></div></header>
       <div className="td-content">
       {authNote&&<p className="td-data-note td-warning" role="alert">{authNote}</p>}
-      {tab!=='overview'&&tab!=='enquiries'&&<div className="td-greeting"><div><h1>{pageTitle}</h1><p>{tab==='profiles'?'Manage the THANIYE consultant directory.':tab==='gallery'?'Manage approved photos and public resources.':tab==='settings'?'Manage the official contact and account access.':tab==='services'?'Update services and consultant fees.':''}</p></div>{(tab==='profiles'||tab==='services')&&<button className="tf-secondary" type="button" disabled={loading||working||editor!==null} onClick={()=>void refresh('Directory refreshed.')}><RefreshCw size={16}/> Refresh</button>}</div>}
+      {tab!=='overview'&&<div className="td-greeting"><div><h1>{pageTitle}</h1><p>{tab==='profiles'?'Manage the THANIYE consultant directory.':tab==='gallery'?'Manage approved photos and public resources.':tab==='settings'?'Manage the official contact and account access.':tab==='services'?'Update public service content.':''}</p></div>{(tab==='profiles'||tab==='services')&&<button className="tf-secondary" type="button" disabled={loading||working||editor!==null} onClick={()=>void refresh('Directory refreshed.')}><RefreshCw size={16}/> Refresh</button>}</div>}
       {(tab==='profiles'||tab==='services')&&(note||loading)&&<p className="tf-message tf-alert" role="status">{loading?'Loading…':note}</p>}
       {(tab==='profiles'||tab==='services')&&!ready&&!loading&&<section className="tf-panel"><h2>Directory access unavailable</h2><p>{note||'Check your administrator role and Firestore rules.'}</p><button onClick={()=>void refresh()} type="button">Retry connection</button></section>}
       {tab==='overview'&&<DashboardOverview onNavigate={navigate} publishedConsultants={ready&&!loading?profiles.filter(p=>p.status==='published').length:null} directoryLoading={loading}/>}
-      {tab==='enquiries'&&<EnquiryManager/>}
       {tab==='customers'&&<CustomerRecords key='customers' mode='customers' profiles={profiles}/>}
       {tab==='support-requests'&&<CustomerRecords key='support-requests' mode='requests' profiles={profiles}/>}
       {ready&&<> 
@@ -285,7 +284,7 @@ function Workspace({ user,back,leave,logout,signingOut,authNote }: { user: User;
           <div className="tf-top"><div><h2>Consultants</h2><p>Add, edit, archive or delete consultant profiles. Archive to keep a record without showing it publicly.</p></div><button type="button" disabled={working||loading} onClick={()=>setEditor('new')}><Plus size={18}/> Add consultant</button></div>
           <div className="tf-filter-row"><label><span><Search size={15}/> Search</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name or specialisation"/></label><label>Status<select value={status} onChange={e=>setStatus(e.target.value as PublicationStatus|'all')}><option value="all">All statuses</option><option value="published">Published</option><option value="draft">Draft</option><option value="archived">Archived</option></select></label></div>
           {visible.length===0 ? <div className="tf-empty"><UsersRound size={32}/><h3>{profiles.length?'No matching consultants':'No consultants added yet'}</h3><p>{profiles.length?'Try another search or filter.':'Add an approved consultant to get started.'}</p></div> :
-          <ul className="tf-list">{visible.map(record=><li key={record.id}><div className="tf-list-main"><span className={'tf-status tf-'+record.status}>{record.status}</span><h3>{record.fullName}</h3><p>{record.specialization} · {availability.find(([v])=>v===record.availabilityStatus)?.[1]}</p><small>{record.feeInr===null?'Fee not set':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(record.feeInr)}{record.durationMinutes!==null?' / '+record.durationMinutes+' min':''}</small></div><div className="tf-actions"><button type="button" className="tf-secondary" disabled={working||loading} onClick={()=>setEditor(record)}><Pencil size={15}/> Edit</button>{record.status!=='archived'&&<InlineConfirmAction key={'archive-'+record.id+':'+record.revision} disabled={working||loading} label="Archive" message={'Archive '+record.fullName+'? The record is retained and hidden from the website.'} onConfirm={()=>archive(record)}><Archive size={15}/> Archive</InlineConfirmAction>}<InlineDeleteAction key={record.id+':'+record.revision} disabled={working||loading} label={'Delete consultant '+record.fullName} message="Delete this profile and uploaded photo? Permanent. Archive instead if it has bookings." onDelete={()=>remove(record)}/></div></li>)}</ul>}
+          <ul className="tf-list">{visible.map(record=><li key={record.id}><div className="tf-list-main"><span className={'tf-status tf-'+record.status}>{record.status}</span><h3>{record.fullName}</h3><p>{record.specialization} · {availability.find(([v])=>v===record.availabilityStatus)?.[1]}</p>{record.durationMinutes!==null&&<small>{record.durationMinutes} min</small>}</div><div className="tf-actions"><button type="button" className="tf-secondary" disabled={working||loading} onClick={()=>setEditor(record)}><Pencil size={15}/> Edit</button>{record.status!=='archived'&&<InlineConfirmAction key={'archive-'+record.id+':'+record.revision} disabled={working||loading} label="Archive" message={'Archive '+record.fullName+'? The record is retained and hidden from the website.'} onConfirm={()=>archive(record)}><Archive size={15}/> Archive</InlineConfirmAction>}<InlineDeleteAction key={record.id+':'+record.revision} disabled={working||loading} label={'Delete consultant '+record.fullName} message="Delete this profile and uploaded photo? Permanent. Archive instead if it has bookings." onDelete={()=>remove(record)}/></div></li>)}</ul>}
         </section>)}
       {tab==='services'&&<div className="tf-service-stack"><section className="tf-panel tf-service-picker-panel"><label>Choose service<select value={serviceId} onChange={e=>setServiceId(e.target.value as ServiceId)}>{SERVICES_DATA.map(s=><option key={s.id} value={s.id}>{s.title}</option>)}</select></label></section><ServiceEditor key={serviceId+':'+(service?.revision??0)} id={serviceId} record={service} onSaved={saved}/></div>}
       </>}

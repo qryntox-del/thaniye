@@ -88,7 +88,7 @@ export async function createSupportRequest(profile: CustomerProfile, serviceId: 
   if (auth.currentUser?.uid !== profile.uid || !auth.currentUser?.isAnonymous) throw new Error('Please log in again.');
   const ref = requestId ? doc(db, REQUESTS, requestId) : doc(collection(db, REQUESTS));
   const data = { uid: profile.uid, serviceId, consultantId, requirement: requirement.trim(),
-    status: 'awaiting_confirmation', consentVersion: 'support-v2', createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    status: 'awaiting_confirmation', consentVersion: 'support-v3', createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
   // Enable ONLY after compatibility rules have passed staging tests.
   if (import.meta.env.VITE_FIREBASE_REQUEST_GUARD === 'true') {
     const batch = writeBatch(db);

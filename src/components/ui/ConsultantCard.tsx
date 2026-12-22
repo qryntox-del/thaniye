@@ -38,7 +38,7 @@ export function ConsultantCard({
 
         <span className="absolute bottom-3 left-3 rounded-full bg-white/95 px-3 py-1.5 text-xs font-medium text-[#263326]">
           {c.availabilityStatus === 'available'
-            ? 'Accepting enquiries'
+            ? 'Accepting requests'
             : c.availabilityStatus === 'unavailable'
             ? 'Currently unavailable'
             : 'By appointment'}
@@ -85,13 +85,7 @@ export function ConsultantCard({
                 Consultation
               </p>
               <p className="mt-1 text-sm font-medium text-[#263326]">
-                {c.feeInr != null
-                  ? new Intl.NumberFormat('en-IN', {
-                      style: 'currency',
-                      currency: 'INR',
-                      maximumFractionDigits: 0
-                    }).format(c.feeInr)
-                  : 'Contact for details'}
+                Contact for details
               </p>
             </div>
 

@@ -132,13 +132,8 @@ export const ConsultantProfileModal: FC<ConsultantProfileModalProps> = ({
             </div>
 
             <div className="mt-6 space-y-2.5 rounded-2xl border border-[#E2E5D9] bg-[#FFFFFF] p-4 text-sm text-[#4A5950]">
-              <p className="font-semibold text-[#234936]">
-                {consultant.feeInr != null
-                  ? new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR',maximumFractionDigits:0}).format(consultant.feeInr) + ' per session'
-                  : 'Contact for consultation fee'}
-                {consultant.durationMinutes != null ? ' · ' + consultant.durationMinutes + ' min' : ''}
-              </p>
-              <p>Availability: {consultant.availabilityStatus === 'available' ? 'Accepting enquiries' : consultant.availabilityStatus === 'unavailable' ? 'Currently unavailable' : 'By appointment'}. Confirm fee and timing with Thaniye.</p>
+              {consultant.durationMinutes != null && <p>Session duration: {consultant.durationMinutes} min</p>}
+              <p>Availability: {consultant.availabilityStatus === 'available' ? 'Accepting requests' : consultant.availabilityStatus === 'unavailable' ? 'Currently unavailable' : 'By appointment'}. Confirm timing and details with Thaniye on WhatsApp.</p>
               {consultant.languages.length > 0 && (
                 <p className="flex items-center gap-2.5">
                   <Globe

@@ -23,17 +23,10 @@ interface SupportFlowModalProps {
 }
 
 const availabilityLabels: Record<AvailabilityStatus, string> = {
-  available: 'Accepting enquiries',
+  available: 'Accepting requests',
   'by-appointment': 'By appointment',
   unavailable: 'Currently unavailable',
 };
-
-const formatFee = (fee: number) => new Intl.NumberFormat('en-IN', {
-  style: 'currency',
-  currency: 'INR',
-  maximumFractionDigits: 2,
-  minimumFractionDigits: 0,
-}).format(fee);
 
 function SupportConsultantRow({ consultant, service, onViewProfile,onSelect }: {
   consultant: ConsultantProfile;
@@ -41,7 +34,6 @@ function SupportConsultantRow({ consultant, service, onViewProfile,onSelect }: {
   onViewProfile: (consultant: ConsultantProfile) => void;
   onSelect:(consultant:ConsultantProfile)=>void;
 }) {
-  const hasFee = consultant.feeInr != null;
   return (
     <li className="tsf-consultant">
       <div className="tsf-consultant-identity">
@@ -53,10 +45,7 @@ function SupportConsultantRow({ consultant, service, onViewProfile,onSelect }: {
           <p className="tsf-availability" data-status={consultant.availabilityStatus}>
             <span aria-hidden="true" />{availabilityLabels[consultant.availabilityStatus]}
           </p>
-          <p className="tsf-fee">
-            {hasFee ? formatFee(consultant.feeInr!) + ' / session' : 'Fee on enquiry'}
-            {consultant.durationMinutes != null && ' · ' + consultant.durationMinutes + ' min'}
-          </p>
+          {consultant.durationMinutes != null && <p className="tsf-fee">{consultant.durationMinutes} min</p>}
         </div>
       </div>
       <div className="tsf-actions">
@@ -202,7 +191,7 @@ export const SupportFlowModal: FC<SupportFlowModalProps> = ({
             <footer className="tsf-footer">
               {activeService ? (
                 <>
-                  {matchingConsultants.length > 0 && <p>Confirm your fee and timing with Thaniye before payment.</p>}
+                  {matchingConsultants.length > 0 && <p>Confirm your appointment details with Thaniye on WhatsApp.</p>}
                   {serviceWhatsApp?.isReady && <p>Thaniye support · {serviceWhatsApp.displayNumber}</p>}
                   {activeService.scopeNote && <p className="tsf-scope">{activeService.scopeNote}</p>}
                 </>

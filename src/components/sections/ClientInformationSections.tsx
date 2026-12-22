@@ -6,7 +6,7 @@ export const HowItWorksSection = () => (
       <div className="client-section-intro"><h2>How it works</h2><p>Take the next step when you feel ready.</p></div>
       <ol className="client-steps">
         <li><MessageCircle aria-hidden="true"/><h3>Choose your support</h3><p>Explore mental health, financial guidance or lifestyle coaching.</p></li>
-        <li><CalendarDays aria-hidden="true"/><h3>Get Support</h3><p>Our team helps you confirm a suitable consultant, availability, time and fee.</p></li>
+        <li><CalendarDays aria-hidden="true"/><h3>Get Support</h3><p>Our team helps you confirm a suitable consultant, availability and time.</p></li>
         <li><Video aria-hidden="true"/><h3>Meet online</h3><p>Join your consultation at the confirmed time using the details provided by the team.</p></li>
       </ol>
     </div>
@@ -16,7 +16,7 @@ export const HowItWorksSection = () => (
 export const AppointmentSection = ({ onOpenSupport }: { onOpenSupport: () => void }) => (
   <section id="appointment" className="client-band client-appointment">
     <div className="odyssey-content-width client-appointment-inner">
-      <div><h2>Book an appointment</h2><p>Start with a simple enquiry. The Thaniye team will confirm the consultant, availability and consultation fee with you.</p><p className="client-scope">Direct online booking and payment are not yet available.</p></div>
+      <div><h2>Book an appointment</h2><p>Start with a simple enquiry. The Thaniye team will confirm the consultant, availability and appointment details with you.</p><p className="client-scope">Direct online booking and payment are not yet available.</p></div>
       <button type="button" className="odyssey-button odyssey-button-primary" onClick={onOpenSupport}>Get Support <ArrowUpRight size={17} aria-hidden="true" /></button>
     </div>
   </section>
@@ -24,7 +24,7 @@ export const AppointmentSection = ({ onOpenSupport }: { onOpenSupport: () => voi
 
 const questions = [
   ['Are consultations online?', 'Yes. Thaniye consultations are online only. The team will share the joining details after your session is confirmed.'],
-  ['How much does a consultation cost?', 'Fees and session durations depend on the consultant and service. Contact the team for confirmed details before making any payment.'],
+  ['How do I arrange a consultation?', 'Contact the Thaniye team on WhatsApp to discuss the service and confirm your appointment details.'],
   ['Can I choose my consultant?', 'You can discuss your preferred consultant and availability with the team. Individual profiles will appear when verified details are provided.'],
   ['Can children and teenagers use Thaniye?', 'Age-appropriate safeguards, parental or guardian consent where required, and suitable referral pathways apply. The team can explain the process before booking.'],
   ['How is my privacy handled?', 'Ask your professional about confidentiality, its limits and how your information is handled before a consultation. Please avoid sharing sensitive information in your first WhatsApp enquiry.'],

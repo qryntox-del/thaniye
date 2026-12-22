@@ -4,12 +4,12 @@ type Handoff={uid:string;reference:string;at:number};
 const STORAGE='thaniye:whatsapp-return:v1';
 const MAX_AGE=2*60*60*1000;
 let memory:Handoff|null=null;
-export function firstName(name:string){
-  return name.trim().replace(/[\u0000-\u001f\u007f]/g,' ').trim().split(/\s+/)[0]?.slice(0,80)||'Customer';
+export function fullName(name:string){
+  return name.trim().replace(/[\u0000-\u001f\u007f]/g,' ').trim().replace(/\s+/g,' ').slice(0,80)||'Customer';
 }
 export function whatsappDraft(reference:string,name:string,gender:string){
   const displayGender=gender.replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,40);
-  return ['Hello Thaniye, I would like to request support.', 'Request reference: '+reference, 'First name: '+firstName(name), 'Gender: '+displayGender].join('\n');
+  return ['Hello Thaniye, I would like to request support.', 'Request reference: '+reference, 'Full name: '+fullName(name), 'Gender: '+displayGender].join('\n');
 }
 export function rememberWhatsAppHandoff(uid:string,reference:string){
   memory={uid,reference,at:Date.now()};
