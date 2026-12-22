@@ -3,7 +3,7 @@ import { AppNavigation } from './components/layout/AppNavigation';
 import { InstallThaniye } from './components/ui/InstallThaniye';
 import './app-experience.css';
 import { HomeDiscovery } from './components/sections/HomeDiscovery';
-import { useEffect, useState } from 'react';
+import { useRef, useEffect, useState } from 'react';
 import { applyPageMetadata } from './integrations/seo';
 import { MotionConfig } from 'framer-motion';
 import { Footer } from './components/layout/Footer';
@@ -110,6 +110,15 @@ export function App() {
   },[path,customer.ready,customer.profile,customer.error,initialLoginShown,pending]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const profileUid=customer.profile?.uid;
+  const previousProfileUid=useRef<string|undefined>(undefined);
+  useEffect(()=>{
+    if(previousProfileUid.current&&!profileUid){
+      clearWhatsAppHandoff();
+      setThankYou(null);setRequest(null);setSupportOpen(false);setActiveProfileId(null);
+      setPending(null);setAccountMode(false);setLoginOpen(false);
+    }
+    previousProfileUid.current=profileUid;
+  },[profileUid]);
   useEffect(()=>{
     if(!profileUid)return;
     let away=false;

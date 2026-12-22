@@ -7,6 +7,7 @@ import {remembersDevice,setRememberDevice,clearRememberDevice} from './rememberD
 
 export const CUSTOMERS = 'thaniye_customers';
 export const REQUESTS = 'thaniye_support_requests';
+export const REMOVED_CUSTOMERS = 'thaniye_removed_customers';
 export type Gender = 'male' | 'female' | 'prefer-not-to-say';
 export const genderLabels: Record<Gender, string> = { male: 'Male', female: 'Female', 'prefer-not-to-say': 'Prefer not to say' };
 export type CustomerProfile = { uid: string; careId: string; name: string; phone: string; gender: Gender };

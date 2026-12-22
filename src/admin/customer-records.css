@@ -3,3 +3,5 @@
 .tc-admin-disclosure{min-width:120px;max-width:230px}.tc-admin-disclosure summary{color:#52633b;font-weight:650;cursor:pointer;padding:7px 0}.tc-admin-disclosure dl{display:grid;gap:10px;margin:8px 0 0;padding:10px;background:#f4f6f0;border:1px solid #e0e6dc;border-radius:8px}.tc-admin-disclosure dt{font-size:11px;color:#687463;font-weight:600}.tc-admin-disclosure dd{margin:2px 0 0;overflow-wrap:anywhere}
 .tc-admin-phone-history{display:grid;gap:12px;padding:16px;border:1px solid #e0e6dc;background:#fff;border-radius:14px;margin:14px 0}
 .tc-admin-phone-history h3{margin:0;color:#263326;font-size:17px}.tc-admin-history-account{display:grid;gap:7px;border:1px solid #e0e6dc;padding:14px;border-radius:10px;overflow-wrap:anywhere}.tc-admin-history-account small{color:#687463}.tc-admin-history-account>.tf-secondary{justify-self:start}.tc-admin-history-button{margin-top:10px}
+
+.tc-admin-table td .tc-admin-delete{color:#a12d32;border-color:#e2b9b9;white-space:nowrap}.tc-admin-table td .tc-admin-delete:not(:disabled):hover{background:#fff0f0;border-color:#a12d32}.tc-admin-table td .tc-admin-delete:focus-visible{outline:2px solid #a12d32;outline-offset:2px}

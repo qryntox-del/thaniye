@@ -298,6 +298,23 @@ service cloud.firestore {
       return request.auth != null && request.auth.uid == uid &&
         request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
+    function thV8DeleteAdmin() {
+      return thV8Admin() && request.auth.token.firebase.sign_in_provider != 'anonymous';
+    }
+    function thV8Removed(uid) {
+      return exists(/databases/$(database)/documents/thaniye_removed_customers/$(uid));
+    }
+    // Immutable, UID-only marker: no name, phone, gender or request content.
+    // Prevents an old persistent login recreating a removed profile.
+    match /thaniye_removed_customers/{uid} {
+      allow get: if thV8DeleteAdmin() || thV8Owner(uid);
+      allow list, update, delete: if false;
+      allow create: if thV8DeleteAdmin() &&
+        exists(/databases/$(database)/documents/thaniye_customers/$(uid)) &&
+        request.resource.data.keys().hasAll(['removedAt']) &&
+        request.resource.data.keys().hasOnly(['removedAt']) &&
+        request.resource.data.removedAt == request.time;
+    }
     function thV8ValidCustomer(uid) {
       let d = request.resource.data;
       return d.keys().hasAll(['uid','careId','name','phone','gender','consentVersion','createdAt','lastLoginAt']) &&
@@ -309,14 +326,14 @@ service cloud.firestore {
         d.consentVersion == 'customer-v2' && d.lastLoginAt == request.time;
     }
     match /thaniye_customers/{uid} {
-      allow get: if thV8Admin() || thV8Owner(uid);
+      allow get: if thV8Admin() || (thV8Owner(uid) && !thV8Removed(uid));
       allow list: if thV8Admin();
-      allow create: if thV8Owner(uid) && thV8ValidCustomer(uid) &&
+      allow create: if thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
         request.resource.data.createdAt == request.time;
-      allow update: if thV8Owner(uid) && thV8ValidCustomer(uid) &&
+      allow update: if thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
         resource.data.consentVersion == 'customer-v2' &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt']);
-      allow delete: if false;
+      allow delete: if thV8DeleteAdmin() && thV8Removed(uid);
     }
     function thV8ValidService(id) {
       return id in ['mental-wellness','financial-advisory-support','lifestyle-coaching'];
@@ -333,7 +350,7 @@ service cloud.firestore {
       let d = request.resource.data;
       return d.keys().hasAll(['uid','serviceId','consultantId','requirement','status','consentVersion','createdAt','updatedAt']) &&
         d.keys().hasOnly(['uid','serviceId','consultantId','requirement','status','consentVersion','createdAt','updatedAt']) &&
-        thV8Owner(d.uid) &&
+        thV8Owner(d.uid) && !thV8Removed(d.uid) &&
         exists(/databases/$(database)/documents/thaniye_customers/$(d.uid)) &&
         get(/databases/$(database)/documents/thaniye_customers/$(d.uid)).data.consentVersion == 'customer-v2' &&
         thV8ValidService(d.serviceId) && thV8ValidConsultant(d.consultantId,d.serviceId) &&
@@ -342,14 +359,14 @@ service cloud.firestore {
         d.createdAt == request.time && d.updatedAt == request.time;
     }
     match /thaniye_support_requests/{id} {
-      allow get: if thV8Admin() || thV8Owner(resource.data.uid);
-      allow list: if thV8Admin() || (thV8Owner(resource.data.uid) && request.query.limit != null && request.query.limit <= 40);
+      allow get: if thV8Admin() || (thV8Owner(resource.data.uid) && !thV8Removed(request.auth.uid));
+      allow list: if thV8Admin() || (thV8Owner(resource.data.uid) && !thV8Removed(request.auth.uid) && request.query.limit != null && request.query.limit <= 40);
       allow create: if thV8ValidRequest();
       allow update: if thV8Admin() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
         request.resource.data.status in ['awaiting_confirmation','received','resolved','cancelled'] &&
         request.resource.data.updatedAt == request.time;
-      allow delete: if false;
+      allow delete: if thV8DeleteAdmin() && thV8Removed(resource.data.uid);
     }
 
     match /{document=**} { allow read, write: if false; }

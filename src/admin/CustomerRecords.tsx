@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { collection, doc, getDocFromServer, getDocsFromServer, limit, orderBy, query, serverTimestamp, startAfter, updateDoc, type QueryDocumentSnapshot } from 'firebase/firestore';
-import { RefreshCw, Search } from 'lucide-react';
+import { RefreshCw, Search, Trash2 } from 'lucide-react';
 import { auth, db } from '../lib/firebase';
 import { requireAdmin } from './directoryFirestore';
 import { CUSTOMERS, REQUESTS, parseCustomer, genderLabels, customerError, normalizePhone, type CustomerProfile, type RequestStatus } from '../customer/customerStore';
@@ -8,6 +8,7 @@ import { SERVICES_DATA } from '../data/services';
 import type { ProfileRecord } from './directorySchema';
 import './customer-records.css';
 import {AdminPhoneHistory} from './AdminPhoneHistory';
+import {deleteCustomerRecords} from './deleteCustomerRecords';
 
 const statuses:Record<RequestStatus,string>={awaiting_confirmation:'Awaiting WhatsApp confirmation',received:'Received',resolved:'Resolved',cancelled:'Cancelled'};
 type Row={id:string;data:Record<string,unknown>;customer:CustomerProfile|null};
@@ -23,6 +24,8 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
   const [more,setMore]=useState(false);
   const [drafts,setDrafts]=useState<Record<string,RequestStatus>>({});
   const [saving,setSaving]=useState<string|null>(null);
+  const [notice,setNotice]=useState('');
+  const deleting=useRef(false);
   const cursor=useRef<QueryDocumentSnapshot|null>(null);
   const generation=useRef(0);
   const customers=mode==='customers';
@@ -33,7 +36,7 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
   const collectionName=customers?CUSTOMERS:REQUESTS;
   async function load(append=false) {
     const token=++generation.current;
-    setBusy(true);setError('');
+    setBusy(true);setError('');setNotice('');
     if(!append){cursor.current=null;setRows([]);setMore(false);setDrafts({});}
     try {
       const admin=await requireAdmin();
@@ -84,6 +87,26 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
       setDrafts(old=>{const copy={...old};delete copy[id];return copy;});
     }catch(e){if(token===generation.current)setError(customerError(e));}finally{if(token===generation.current)setSaving(null);}
   }
+  async function removeCustomer(row:Row){
+    if(!customers||busy||saving||deleting.current)return;
+    const uid=row.id;
+    const label=row.customer?.name||('TH-'+uid);
+    const confirmed=window.confirm('Permanently delete '+label+' (TH-'+uid+')?\n\nThis removes this customer profile and all of its website support requests from both dashboards. Other profiles using the same mobile number will not be deleted. Existing WhatsApp messages are not removed. This action cannot be undone.');
+    if(!confirmed)return;
+    const token=generation.current;
+    deleting.current=true;setSaving(uid);setError('');setNotice('');setPhoneHistory(null);
+    try{
+      const result=await deleteCustomerRecords(uid);
+      if(token!==generation.current||auth.currentUser?.uid!==result.admin)return;
+      setRows(old=>old.filter(item=>item.id!==uid));
+      setNotice('Customer and website request history deleted.');
+    }catch(e){
+      if(token===generation.current)setError('Deletion did not finish or could not be confirmed. Keep this record selected and retry Delete after checking your connection. '+customerError(e));
+    }finally{
+      deleting.current=false;
+      if(token===generation.current)setSaving(null);
+    }
+  }
   const serviceLabel=(id:unknown)=>SERVICES_DATA.find(s=>s.id===id)?.title??string(id);
   const consultantLabel=(id:unknown)=>id?profiles.find(p=>p.id===id)?.fullName??string(id):'Thaniye team';
   const filtered=rows.filter(r=>(customers||status==='all'||r.data.status===status)&&
@@ -91,12 +114,13 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
   return <section className="tf-panel tc-admin-records">
     <div className="tf-top"><div><h2>{customers?'Customer Details':'Customer support requests'}</h2><p>{customers?'Customer profiles and their Care IDs. New mobile numbers are self-reported, not verified.':'Requests are saved before handoff. Mark Received only after the message arrives in the official WhatsApp inbox.'}</p></div><button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void load()}><RefreshCw size={16}/> Refresh</button></div>
     <div className="tf-filter-row"><label><span><Search size={15}/> Search loaded records</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name, mobile, reference or Care ID"/></label>{!customers&&<label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label>}</div>
-    {customers&&<button type="button" className="tf-secondary" disabled={!search.trim()} onClick={findNumberHistory}><Search size={15}/> Find number history</button>}
+    {customers&&<button type="button" className="tf-secondary" disabled={!search.trim()||busy||!!saving} onClick={findNumberHistory}><Search size={15}/> Find number history</button>}
     {phoneHistory&&<AdminPhoneHistory key={phoneHistory.phone+':'+(phoneHistory.uid??'')} phone={phoneHistory.phone} initialUid={phoneHistory.uid} onClose={()=>setPhoneHistory(null)}/>}
     {!customers&&<button type="button" className="tf-secondary" disabled={busy||!!saving||!search.trim()} onClick={()=>void findReference()}><Search size={15}/> Find exact reference</button>}
     {error&&<p className="tf-message tf-alert" role="alert">{error}</p>}
+    {notice&&<p className="tf-message" role="status">{notice}</p>}
     <p className="tc-admin-count" role="status">{busy?'Loading records…':filtered.length+' shown · '+rows.length+' loaded'}</p>
-    <div className="tc-admin-table-wrap"><table className="tc-admin-table"><thead><tr><th>Customer / Care ID</th><th>Customer details</th>{customers?<><th>Joined</th><th>Last profile save</th></>:<><th>Service / consultant</th><th>Enquiry</th><th>Created / reference</th><th>Status</th></>}</tr></thead><tbody>
+    <div className="tc-admin-table-wrap"><table className="tc-admin-table"><thead><tr><th>Customer / Care ID</th><th>Customer details</th>{customers?<><th>Joined</th><th>Last profile save</th><th>Actions</th></>:<><th>Service / consultant</th><th>Enquiry</th><th>Created / reference</th><th>Status</th></>}</tr></thead><tbody>
       {filtered.map(row=><tr key={row.id}><td><strong>{row.customer?.name??'Unavailable'}</strong><small>{row.customer?.careId??('TH-'+string(row.data.uid))}</small></td><td>{row.customer?<details className="tc-admin-disclosure">
         <summary>View details</summary>
         <dl>
@@ -108,8 +132,8 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
           {!customers&&<div><dt>Request reference</dt><dd>{row.id}</dd></div>}
         </dl>
       </details>:<small>Details unavailable</small>}
-      {row.customer&&<button type="button" className="tf-secondary tc-admin-history-button" onClick={()=>setPhoneHistory({phone:row.customer!.phone,uid:row.customer!.uid})}>View history</button>}</td>
-        {customers?<><td>{dateLabel(row.data.createdAt)}</td><td>{dateLabel(row.data.lastLoginAt)}</td></>:<><td><strong>{serviceLabel(row.data.serviceId)}</strong><small>{consultantLabel(row.data.consultantId)}</small></td><td>{string(row.data.requirement)||'—'}</td><td>{dateLabel(row.data.createdAt)}<small>{row.id}</small></td>
+      {row.customer&&<button type="button" className="tf-secondary tc-admin-history-button" disabled={busy||!!saving} onClick={()=>setPhoneHistory({phone:row.customer!.phone,uid:row.customer!.uid})}>View history</button>}</td>
+        {customers?<><td>{dateLabel(row.data.createdAt)}</td><td>{dateLabel(row.data.lastLoginAt)}</td><td><button type="button" className="tf-secondary tc-admin-delete" disabled={busy||!!saving} aria-label={'Delete customer '+(row.customer?.name??row.id)} onClick={()=>void removeCustomer(row)}><Trash2 size={15}/>{saving===row.id?'Deleting…':'Delete'}</button></td></>:<><td><strong>{serviceLabel(row.data.serviceId)}</strong><small>{consultantLabel(row.data.consultantId)}</small></td><td>{string(row.data.requirement)||'—'}</td><td>{dateLabel(row.data.createdAt)}<small>{row.id}</small></td>
           <td><div className="tc-admin-status">{statuses[row.data.status as RequestStatus]??'Unknown'}</div><select aria-label={'Status for '+row.id} value={drafts[row.id]??string(row.data.status)} disabled={!!saving||busy} onChange={e=>setDrafts(old=>({...old,[row.id]:e.target.value as RequestStatus}))}>{Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button type="button" className="tf-secondary" disabled={!drafts[row.id]||drafts[row.id]===row.data.status||!!saving||busy} onClick={()=>void changeStatus(row.id,drafts[row.id])}>{saving===row.id?'Saving…':'Save status'}</button></td></>}
       </tr>)}
     </tbody></table></div>
