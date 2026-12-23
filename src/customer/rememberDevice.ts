@@ -3,8 +3,19 @@
 export const REMEMBER_KEY='thaniye:remember-private-device:v1';
 const WELCOME_KEY='thaniye:welcome-shown:v2';
 
+// If the optional preference storage is blocked, remember the user's choice
+// for this running page. It is only a UI preference, not a credential.
+let volatilePreference:string|null|undefined;
 function getPreference():string|null {
+  if(volatilePreference!==undefined)return volatilePreference;
   try{return localStorage.getItem(REMEMBER_KEY);}catch{return null;}
+}
+function writePreference(value:string|null):void {
+  try{
+    if(value===null)localStorage.removeItem(REMEMBER_KEY);
+    else localStorage.setItem(REMEMBER_KEY,value);
+    volatilePreference=localStorage.getItem(REMEMBER_KEY)===value?undefined:value;
+  }catch{volatilePreference=value;}
 }
 export function remembersDevice():boolean {
   return getPreference()==='1';
@@ -31,14 +42,13 @@ export function storageUsable(kind:'localStorage'|'sessionStorage'):boolean {
   }catch{return false;}
 }
 export function setRememberDevice():void {
-  localStorage.setItem(REMEMBER_KEY,'1');
-  if(!remembersDevice())throw new Error('Browser storage is unavailable.');
+  writePreference('1');
 }
 export function setSessionOnlyDevice():void {
-  try{localStorage.setItem(REMEMBER_KEY,'0');}catch{/* Firebase still uses temporary persistence. */}
+  writePreference('0');
 }
 export function clearRememberDevice():void {
-  try{localStorage.removeItem(REMEMBER_KEY);}catch{/* Browser storage may be disabled. */}
+  writePreference(null);
 }
 export function markReturningDevice():void {
   try{localStorage.setItem(WELCOME_KEY,'1');}catch{/* Optional UX marker only. */}

@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, type User, type Auth } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
-import { customerServices, readCustomer, customerError, REMOVED_CUSTOMERS, type CustomerProfile } from './customerStore';
+import { customerServices, readCustomer, REMOVED_CUSTOMERS, type CustomerProfile } from './customerStore';
 import {clearRememberDevice} from './rememberDevice';
+import {publicCustomerError} from './customerPresentation';
 
 export function useCustomerSession() {
   const [state, setState] = useState<{ ready: boolean; user: User | null; profile: CustomerProfile | null; error: string }>({ready:false,user:null,profile:null,error:''});
@@ -39,21 +40,21 @@ export function useCustomerSession() {
           clearRememberDevice();
           setState({ready:false,user,profile:null,error:''});
           void signOut(auth).catch(error=>{
-            if(alive&&auth.currentUser?.uid===user.uid)setState({ready:true,user,profile:null,error:customerError(error)});
+            if(alive&&auth.currentUser?.uid===user.uid)setState({ready:true,user,profile:null,error:publicCustomerError(error)});
           });
         },()=>{/* Server-side rules still protect removed profiles; a reload retries monitoring. */});
         void readCustomer(user).then(profile => {
           if (alive && token === generation) setState(old => ({ ready:true,user,profile:old.profile?.uid === user.uid ? old.profile : profile,error:'' }));
         }).catch(error => {
-          if (alive && token === generation) setState(old => old.profile?.uid === user.uid ? old : { ready:true,user,profile:null,error:customerError(error) });
+          if (alive && token === generation) setState(old => old.profile?.uid === user.uid ? old : { ready:true,user,profile:null,error:publicCustomerError(error) });
         });
       }, error => {
         window.clearTimeout(watchdog);
-        if (alive) setState({ready:true,user:auth.currentUser,profile:null,error:customerError(error)});
+        if (alive) setState({ready:true,user:auth.currentUser,profile:null,error:publicCustomerError(error)});
       });
     }).catch(error => {
       window.clearTimeout(watchdog);
-      if (alive) setState({ready:true,user:null,profile:null,error:customerError(error)});
+      if (alive) setState({ready:true,user:null,profile:null,error:publicCustomerError(error)});
     });
     return () => { alive = false; generation++; window.clearTimeout(watchdog); unsubscribe?.(); unwatchRemoval?.(); };
   }, []);

@@ -4,6 +4,7 @@ import { ArrowUpRight, Menu, Search, X, CircleUserRound } from 'lucide-react';
 import { SITE_CONFIG } from '../../config/siteConfig';
 import { BrandLogo } from '../ui/BrandLogo';
 import { CALM_EASE } from '../ui/MotionPrimitives';
+import type { AccountNavigationState } from '../../customer/customerPresentation';
 
 // Keep the complete navigation list for footer and section discovery.
 const PRIMARY_NAVIGATION = SITE_CONFIG.navigation.filter(item =>
@@ -12,11 +13,11 @@ const PRIMARY_NAVIGATION = SITE_CONFIG.navigation.filter(item =>
 
 interface NavbarProps {
   onOpenSupport: () => void;
-  customerName:string|null;
+  account:AccountNavigationState;
   onLogin:()=>void;
 }
 
-export const Navbar: FC<NavbarProps> = ({ onOpenSupport,customerName,onLogin }) => {
+export const Navbar: FC<NavbarProps> = ({ onOpenSupport,account,onLogin }) => {
   const [isScrolled, setIsScrolled] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [activeHref, setActiveHref] = useState<string>('#home');
@@ -142,7 +143,13 @@ export const Navbar: FC<NavbarProps> = ({ onOpenSupport,customerName,onLogin }) 
 
         <div className="tc-navbar-actions flex items-center gap-2 sm:gap-3">
           <button type="button" className="client-search-trigger tc-header-search" onClick={openSearch} aria-label="Search" aria-haspopup="dialog" title="Search"><Search size={21} aria-hidden="true" /></button>
-          <button type="button" className="tc-nav-login" aria-label={customerName?customerName+" – Customer dashboard":"Login"} onClick={()=>{setMobileOpen(false);onLogin();}}><CircleUserRound size={17} aria-hidden="true"/><span className="tc-nav-name">{customerName??"Login"}</span></button>
+          <button type="button" className="tc-nav-login" aria-label={account.ariaLabel} aria-busy={account.pending||undefined} onClick={()=>{setMobileOpen(false);onLogin();}}>
+            <CircleUserRound size={17} aria-hidden="true"/>
+            <span className="tc-nav-name" style={{width:'clamp(5ch, 11vw, 10ch)',textAlign:'center'}} aria-hidden="true">{account.pending
+              ? <span style={{display:'block',height:'0.64em',width:'50%',margin:'0.43em auto',borderRadius:'999px',background:'#E1E5D8'}}/>
+              : account.label}
+            </span>
+          </button>
           <motion.button
             type="button"
             onClick={onOpenSupport}

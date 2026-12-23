@@ -31,7 +31,8 @@ import { usePublicSite } from './integrations/usePublicSite';
 import { useOfficialContact } from './integrations/useOfficialContact';
 import { usePublicDirectory } from './integrations/usePublicDirectory';
 import { useCustomerSession } from './customer/useCustomerSession';
-import { claimFirstWelcome, markReturningDevice, remembersDevice } from './customer/rememberDevice';
+import { accountNavigationState } from './customer/customerPresentation';
+import { markReturningDevice, remembersDevice } from './customer/rememberDevice';
 import { CustomerLoginModal } from './customer/CustomerLoginModal';
 import { CustomerDialog } from './customer/CustomerDialog';
 import { CustomerRequestModal } from './customer/CustomerRequestModal';
@@ -39,7 +40,7 @@ import { CustomerThankYou } from './customer/CustomerThankYou';
 import { consumeWhatsAppHandoff, clearWhatsAppHandoff, playThankYouSound } from './customer/whatsappHandoff';
 import './customer/customer.css';
 
-type Intent = {kind:'dashboard'} | {kind:'support';serviceId:ServiceId|null} |
+type Intent = {kind:'dashboard'} |
   {kind:'request';serviceId:ServiceId;consultantId:string|null;returnTo:'consultants'|'profile';listServiceId:ServiceId|null;profileFromSupport:boolean};
 
 // Only the three homepage choices opt into the focused service view.
@@ -94,7 +95,6 @@ export function App() {
   const customer = useCustomerSession();
   const [loginOpen,setLoginOpen] = useState(false);
   const [accountMode,setAccountMode] = useState(false);
-  const [initialLoginShown,setInitialLoginShown] = useState(false);
   const [allowNewRegistration,setAllowNewRegistration] = useState(false);
   const [pending,setPending] = useState<Intent|null>(null);
   const [supportOpen,setSupportOpen] = useState(false);
@@ -103,15 +103,6 @@ export function App() {
   const [profileServiceId,setProfileServiceId] = useState<ServiceId|null>(null);
   const [request,setRequest] = useState<Extract<Intent,{kind:'request'}>|null>(null);
   const [thankYou,setThankYou]=useState<{uid:string;reference:string}|null>(null);
-  useEffect(()=>{
-    if (['/','/services','/consultants'].includes(path) && !initialLoginShown && customer.ready && !customer.error && new URLSearchParams(location.search).get('thaniye-admin') !== '1') {
-      setInitialLoginShown(true);
-      // A verified returning profile never gets the welcome form. A new
-      // browser receives it only once; a failed restoration is not registration.
-      if (customer.profile) markReturningDevice();
-      else if (!pending && claimFirstWelcome()) setLoginOpen(true);
-    }
-  },[path,customer.ready,customer.profile,customer.error,initialLoginShown,pending]);
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const profileUid=customer.profile?.uid;
   useEffect(()=>{if(profileUid)markReturningDevice();},[profileUid]);
@@ -190,10 +181,7 @@ export function App() {
       setAccountMode(true);setLoginOpen(true);
     }else{
       setAccountMode(false);setLoginOpen(false);
-      if(intent.kind==='support'){
-        setSupportServiceId(intent.serviceId);
-        setSupportOpen(true);
-      }else setRequest(intent);
+      setRequest(intent);
     }
   };
 
@@ -219,7 +207,17 @@ export function App() {
   const openSupportFlow = (serviceId:ServiceId|null=null) => {
     const selected=serviceId??heroServiceId;
     if(selected) trackEngagementEvent({eventType:'service_selected',serviceId:selected});
-    openIntent({kind:'support',serviceId:selected});
+    // Browsing services and published consultant profiles is public.
+    // Account authentication is requested only for the dashboard or a request.
+    setThankYou(null);
+    setActiveProfileId(null);
+    setRequest(null);
+    setPending(null);
+    setAccountMode(false);
+    setLoginOpen(false);
+    setAllowNewRegistration(false);
+    setSupportServiceId(selected);
+    setSupportOpen(true);
   };
   const openRegistration = (serviceId:ServiceId,consultant:ConsultantProfile|null,fromProfile=false) => {
     openIntent({
@@ -264,9 +262,20 @@ export function App() {
       setAccountMode(false);setLoginOpen(true);
     }
   },[customer.ready,customer.profile,pending,loginOpen,accountMode]);
-  const closeLogin=()=>{setLoginOpen(false);setPending(null);setAccountMode(false);setAllowNewRegistration(false);};
+  const closeLogin=()=>{
+    if(pending?.kind==='request'){
+      setSupportServiceId(pending.listServiceId);
+      if(pending.returnTo==='profile'&&pending.consultantId&&consultants.some(c=>c.id===pending.consultantId&&c.isActive)){
+        setProfileFromSupport(pending.profileFromSupport);
+        setProfileServiceId(pending.serviceId);
+        setActiveProfileId(pending.consultantId);
+      }else setSupportOpen(true);
+    }
+    setLoginOpen(false);setPending(null);setAccountMode(false);setAllowNewRegistration(false);
+  };
   const openDashboard=()=>openIntent({kind:'dashboard'});
-  const customerFirstName=customer.profile?.name.trim().split(/\s+/)[0]??null;
+  const customerFirstName=customer.ready?customer.profile?.name.trim().split(/\s+/)[0]??null:null;
+  const account=accountNavigationState(customer.ready,customerFirstName,Boolean(customer.error),remembersDevice());
 
   return (
     <MotionConfig reducedMotion="user">
@@ -278,7 +287,7 @@ export function App() {
           Skip to main content
         </a>
 
-        <Navbar onOpenSupport={() => openSupportFlow(null)} customerName={customerFirstName} onLogin={openDashboard} />
+        <Navbar onOpenSupport={() => openSupportFlow(null)} account={account} onLogin={openDashboard} />
 
         <PremiumMotion path={path} />
         <main id="main-content" className="thaniye-page-motion">
@@ -345,7 +354,7 @@ export function App() {
         />
 
         <SupportFlowModal
-          isOpen={supportOpen && customer.ready && !!customer.profile && !loginOpen}
+          isOpen={supportOpen && !loginOpen}
           initialServiceId={supportServiceId}
           services={services}
           consultants={consultants}
@@ -372,9 +381,9 @@ export function App() {
         />
 
         <InstallThaniye />
-        {pending && !customer.ready && !loginOpen && <CustomerDialog title="Checking your session" description="Restoring your Thaniye account…" onClose={()=>setPending(null)}><p className="tc-note" role="status">Please wait a moment.</p></CustomerDialog>}
+        {pending && !customer.ready && !loginOpen && <CustomerDialog title="Checking your session" description="Restoring your Thaniye account…" onClose={closeLogin}><p className="tc-note" role="status">Please wait a moment.</p></CustomerDialog>}
         {loginOpen && customer.ready && !customer.profile && customer.error
-          ? <CustomerDialog title="Could not restore your account" description="Your saved details could not be loaded. Please retry your connection." onClose={closeLogin}><p className="tc-error" role="alert">{customer.error}</p><button className="tc-primary" type="button" onClick={()=>location.reload()}>Retry session</button></CustomerDialog>
+          ? <CustomerDialog title="Could not restore your account" description="Your saved details could not be loaded. Please retry your connection." onClose={closeLogin}><p className="tc-note" role="alert">{customer.error}</p><button className="tc-primary" type="button" onClick={()=>location.reload()}>Retry session</button></CustomerDialog>
           : loginOpen && customer.ready && !customer.profile && remembersDevice() && !allowNewRegistration
           ? <CustomerDialog title="Saved sign-in unavailable" description="We could not find your previous account in this browser." onClose={closeLogin}>
               <p className="tc-note">Open Thaniye in the same regular browser and browser profile you originally used. Do not clear website data. If the account is still unavailable, contact the Thaniye care team.</p>
