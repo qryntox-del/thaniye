@@ -1,10 +1,10 @@
 import { getApps, initializeApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, signInAnonymously, type Auth, type User } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer, serverTimestamp, collection, setDoc, writeBatch } from 'firebase/firestore';
+import { initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, type Auth, type User } from 'firebase/auth';
+import { getFirestore, doc, getDocFromServer, serverTimestamp, collection, setDoc, writeBatch, updateDoc } from 'firebase/firestore';
 import { configureAppCheck } from '../lib/firebaseAppCheck';
 import { firebaseConfig } from '../lib/firebaseConfig';
 import type { ServiceId } from '../types/consultation';
-import {customerPersistenceOrder,storageUsable,setRememberDevice,setSessionOnlyDevice,clearRememberDevice,markReturningDevice} from './rememberDevice';
+import {customerPersistenceOrder,storageUsable,setRememberDevice,setSessionOnlyDevice,markReturningDevice} from './rememberDevice';
 import {allocateCareReference,displayCareId} from './careReference';
 import {runReferenceTransaction} from './referenceTransaction';
 import {indexedStorageUsable,isDurable,selectSessionMode,type SessionMode} from './sessionPersistence';
@@ -14,7 +14,7 @@ export const REQUESTS = 'thaniye_support_requests';
 export const REMOVED_CUSTOMERS = 'thaniye_removed_customers';
 export type Gender = 'male' | 'female' | 'prefer-not-to-say';
 export const genderLabels: Record<Gender, string> = { male: 'Male', female: 'Female', 'prefer-not-to-say': 'Prefer not to say' };
-export type CustomerProfile = { uid: string; careId: string; name: string; phone: string; gender: Gender };
+export type CustomerProfile = { uid: string; careId: string; name: string; phone: string; gender: Gender; email?: string };
 export type RequestStatus = 'awaiting_confirmation' | 'received' | 'resolved' | 'cancelled';
 
 function timed<T>(work:Promise<T>,ms:number,message:string):Promise<T>{
@@ -24,7 +24,6 @@ function timed<T>(work:Promise<T>,ms:number,message:string):Promise<T>{
   });
 }
 let connection: ReturnType<typeof connect> | undefined;
-let signingIn: Promise<User> | undefined;
 async function connect() {
   if (!import.meta.env.VITE_FIREBASE_API_KEY || !import.meta.env.VITE_FIREBASE_PROJECT_ID) throw new Error('Firebase is not configured.');
   // Use the already loaded configuration rather than fetching a delayed,
@@ -43,7 +42,7 @@ export function customerServices() {
   return connection;
 }
 const persistenceByMode = {local:browserLocalPersistence,indexed:indexedDBLocalPersistence,session:browserSessionPersistence,memory:inMemoryPersistence};
-async function chooseCustomerPersistence(auth:Auth,remember:boolean,allowTemporary=true):Promise<SessionMode|null>{
+export async function chooseCustomerPersistence(auth:Auth,remember:boolean,allowTemporary=true):Promise<SessionMode|null>{
   const uid=auth.currentUser?.uid;
   const chosen=await selectSessionMode({
     remember,allowTemporary,
@@ -56,7 +55,7 @@ async function chooseCustomerPersistence(auth:Auth,remember:boolean,allowTempora
   if(auth.currentUser?.uid!==uid)throw new Error('Session changed. Please try again.');
   return chosen;
 }
-function rememberVerifiedProfile(mode:SessionMode|null):void {
+export function rememberVerifiedProfile(mode:SessionMode|null):void {
   // A missing durable mode is not evidence that a restored account was lost.
   // Do not claim persistence that the browser did not actually permit.
   if(isDurable(mode))setRememberDevice();
@@ -67,7 +66,7 @@ export async function keepCustomerSignedIn(uid:string):Promise<boolean>{
   const {auth}=await customerServices();
   await auth.authStateReady();
   const user=auth.currentUser;
-  if(!user||user.uid!==uid||!user.isAnonymous)throw new Error('Sign in to your own account first.');
+  if(!user||user.uid!==uid||!isCustomerIdentity(user))throw new Error('Sign in to your own account first.');
   // If durable storage is unavailable, retain the active session rather than
   // downgrade it or unnecessarily sign the customer out.
   const mode=await chooseCustomerPersistence(auth,true,false);
@@ -75,6 +74,13 @@ export async function keepCustomerSignedIn(uid:string):Promise<boolean>{
   if(mode===null)return false;
   rememberVerifiedProfile(mode);
   return isDurable(mode);
+}
+// Legacy anonymous users can still see their own records and link an email.
+export function isPasswordCustomer(user:User|null|undefined):boolean {
+  return !!user&&!user.isAnonymous&&user.providerData.some(p=>p.providerId==='password');
+}
+export function isCustomerIdentity(user:User|null|undefined):boolean {
+  return !!user&&(user.isAnonymous||(isPasswordCustomer(user)&&user.emailVerified&&!!user.email));
 }
 export function normalizePhone(raw: string) {
   const value = raw.trim().replace(/[\s()-]/g, '');
@@ -85,16 +91,24 @@ export function normalizePhone(raw: string) {
 export function parseCustomer(uid: string, data: Record<string, unknown>): CustomerProfile | null {
   if (data.uid !== uid || data.careId !== 'TH-' + uid || typeof data.name !== 'string' ||
     typeof data.phone !== 'string' || typeof data.gender !== 'string' || !Object.hasOwn(genderLabels, data.gender)) return null;
-  return { uid, careId: displayCareId(uid,data), name: data.name, phone: data.phone, gender: data.gender as Gender };
+  return { uid, careId: displayCareId(uid,data), name: data.name, phone: data.phone, gender: data.gender as Gender, ...(typeof data.email==='string'?{email:data.email}:{}) };
 }
 export async function readCustomer(user: User) {
-  if (!user.isAnonymous) throw new Error('A private customer session is required.');
+  if (!isCustomerIdentity(user)) throw new Error('A private customer session is required.');
   const { db, auth } = await customerServices();
   const snap = await timed(getDocFromServer(doc(db, CUSTOMERS, user.uid)), 12000, 'Your saved profile could not be loaded in time. Please retry your connection.');
   if (auth.currentUser?.uid !== user.uid) throw new Error('Session changed.');
   if (!snap.exists()) return null;
   const profile = parseCustomer(user.uid, snap.data());
   if (!profile || snap.data().consentVersion !== 'customer-v2') throw new Error('Customer profile needs administrator review.');
+  // Copy only Firebase-authenticated, verified email to the private profile.
+  // No password or credential is stored in Firestore or custom browser storage.
+  if(!user.isAnonymous&&user.emailVerified&&user.email&&profile.email!==user.email){
+    if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed.');
+    await timed(updateDoc(doc(db,CUSTOMERS,user.uid),{email:user.email,lastLoginAt:serverTimestamp()}),12000,'The database did not confirm the save. Check your connection and Firestore rules, then retry with the same details.');
+    if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed.');
+    return {...profile,email:user.email};
+  }
   return profile;
 }
 export async function saveCustomer(nameInput: string, phoneInput: string, gender: Gender, onStage: (stage:string)=>void = ()=>{}, remember=false): Promise<{user:User;profile:CustomerProfile;sessionMode:SessionMode|null}> {
@@ -104,22 +118,12 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
   onStage('Connecting to Thaniye…');
   const {auth,db}=await timed(customerServices(),10000,'Could not connect to Firebase. Check your internet connection and configuration, then retry.');
   await timed(auth.authStateReady(),10000,'The authentication service did not respond. Check the connection and retry.');
-  onStage('Starting your private session…');
-  const alreadyAuthenticated=!!auth.currentUser;
-  let mode:SessionMode|null=null;
-  if(!alreadyAuthenticated && !signingIn){
-    mode=await chooseCustomerPersistence(auth,remember);
-    // Update only the preference, before sign-in. Clearing a previous shared
-    // choice permits the SDK to restore an explicitly remembered account.
-    if(isDurable(mode))clearRememberDevice();
-    else setSessionOnlyDevice();
-  }
-  if (!auth.currentUser && !signingIn) {
-    signingIn=signInAnonymously(auth).then(result=>result.user).finally(()=>{signingIn=undefined;});
-  }
-  const user=auth.currentUser??await timed(signingIn!,15000,'Customer session timed out. Check that Anonymous sign-in is enabled in Firebase, then retry.');
-  if (!user.isAnonymous) throw new Error('Please sign out and start a new customer session.');
-  onStage(remember && mode!==null && !isDurable(mode)?'Temporary sign-in: saving your details…':'Saving your details…');
+  const user=auth.currentUser;
+  if(!user||!isPasswordCustomer(user)||!user.emailVerified||!user.email)throw new Error('Verify your email before completing your profile.');
+  await user.getIdToken(true);
+  if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed.');
+  const verifiedEmail=user.email;
+  onStage('Saving your details…');
   const profile = await timed(runReferenceTransaction(db, async (transaction,observe) => {
     const ref = doc(db, CUSTOMERS, user.uid);
     const old = await transaction.get(ref);
@@ -127,28 +131,28 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
     if (old.exists()) {
       const previous=parseCustomer(user.uid,old.data());
       if(!previous||previous.name!==name||previous.phone!==phone||previous.gender!==gender)throw new Error('Sign out to use different personal details.');
-      transaction.update(ref,{consentVersion:'customer-v2',lastLoginAt:serverTimestamp()});
-      return previous;
+      transaction.update(ref,{email:verifiedEmail,lastLoginAt:serverTimestamp()});
+      return {...previous,email:verifiedEmail};
     }
     const fields=await allocateCareReference(db,transaction,user.uid,name,new Date(),observe);
     if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
     transaction.set(ref,{
-      uid:user.uid, name, gender, phone, careId:'TH-'+user.uid,
+      uid:user.uid, name, gender, phone, email:verifiedEmail, careId:'TH-'+user.uid,
       ...fields, consentVersion:'customer-v2',lastLoginAt:serverTimestamp(),createdAt:serverTimestamp()
     });
-    return {uid:user.uid,name,gender,phone,careId:fields.publicReference} satisfies CustomerProfile;
+    return {uid:user.uid,name,gender,phone,email:verifiedEmail,careId:fields.publicReference} satisfies CustomerProfile;
   }),20000,'The database did not confirm the save. Check your connection and Firestore rules, then retry with the same details.');
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
   // Existing credentials must not be replaced or downgraded merely because
   // an optional durable store is temporarily unavailable.
-  if(alreadyAuthenticated)mode=await chooseCustomerPersistence(auth,remember,!remember);
+  const mode=await chooseCustomerPersistence(auth,remember,!remember);
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
   rememberVerifiedProfile(mode);
   return {user,profile,sessionMode:mode};
 }
 export async function createSupportRequest(profile: CustomerProfile, serviceId: ServiceId, consultantId: string | null, requirement: string, requestId?: string) {
   const { db, auth } = await customerServices();
-  if (auth.currentUser?.uid !== profile.uid || !auth.currentUser?.isAnonymous) throw new Error('Please log in again.');
+  if (auth.currentUser?.uid !== profile.uid || !isCustomerIdentity(auth.currentUser)) throw new Error('Please log in again.');
   const ref = requestId ? doc(db, REQUESTS, requestId) : doc(collection(db, REQUESTS));
   const data = { uid: profile.uid, serviceId, consultantId, requirement: requirement.trim(),
     status: 'awaiting_confirmation', consentVersion: 'support-v3', createdAt: serverTimestamp(), updatedAt: serverTimestamp() };

@@ -17,6 +17,17 @@ const CONTACT_NOTICE='WhatsApp support is temporarily unavailable. Please try ag
 // Only explicitly reviewed public copy may leave this function. Never echo
 // arbitrary SDK messages, error codes, document paths, or account identifiers.
 const CODE_NOTICES:Readonly<Record<string,string>>=Object.freeze({
+  'auth/invalid-credential':'Incorrect email or password. Please try again.',
+  'auth/invalid-login-credentials':'Incorrect email or password. Please try again.',
+  'auth/wrong-password':'Incorrect email or password. Please try again.',
+  'auth/user-not-found':'Incorrect email or password. Please try again.',
+  'auth/invalid-email':'Enter a valid email address.',
+  'auth/email-already-in-use':'This email cannot be used to create or link an account. Try Login or Forgot password. Your existing records have not been merged.',
+  'auth/credential-already-in-use':'This email cannot be linked to your current account. Your existing records have not been merged. Contact Thaniye if you need help.',
+  'auth/provider-already-linked':'This account already has a sign-in method. Open your account again.',
+  'auth/weak-password':'Choose a stronger password.',
+  'auth/password-does-not-meet-requirements':'Choose a password that meets the password requirements.',
+  'auth/requires-recent-login':'Please sign in again before changing your account.',
   'auth/too-many-requests':'Please wait a moment before trying again.',
   'auth/network-request-failed':CONNECTION_NOTICE,
   'auth/operation-not-allowed':ACCOUNT_NOTICE,
@@ -36,6 +47,12 @@ const CODE_NOTICES:Readonly<Record<string,string>>=Object.freeze({
 });
 const MESSAGE_NOTICES:Readonly<Record<string,string>>=Object.freeze({
   'Enter a valid mobile number, including the country code if outside India.':'Please enter a valid mobile number, including the country code if outside India.',
+  'Enter a valid email address.':'Enter a valid email address.',
+  'Choose a password of at least 8 characters (maximum 128).':'Choose a password of at least 8 characters (maximum 128).',
+  'The two passwords do not match.':'The two passwords do not match.',
+  'Link your existing profile from your dashboard.':'Link your existing profile from your dashboard before using a different sign-in.',
+  'Verify your email before completing your profile.':'Verify your email before completing your profile.',
+  'Staff account cannot be used here.':'Please use a separate customer email address.',
   'Check your name, mobile and gender.':'Please check your name, mobile number and gender.',
   'Sign out to use different personal details.':'These details belong to a different sign-in. Use your existing account or contact the Thaniye care team.',
   'Sign in to your own account first.':'Please sign in to your own account first.',

@@ -163,6 +163,7 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
         <dl>
           <div><dt>Full name</dt><dd>{row.customer.name}</dd></div>
           <div><dt>Mobile (unverified)</dt><dd>{row.customer.phone}</dd></div>
+          <div><dt>Email</dt><dd>{row.customer.email??'Not linked'}</dd></div>
           <div><dt>Gender</dt><dd>{genderLabels[row.customer.gender]}</dd></div>
           <div><dt>Care ID</dt><dd>{row.customer.careId}</dd></div>
           {customers&&<><div><dt>Joined</dt><dd>{dateLabel(row.data.createdAt)}</dd></div><div><dt>Last saved</dt><dd>{dateLabel(row.data.lastLoginAt)}</dd></div><div><dt>Consent</dt><dd>{row.data.consentVersion==='customer-v2'?'Recorded':'Legacy profile'}</dd></div></>}

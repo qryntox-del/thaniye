@@ -1,5 +1,5 @@
 import { doc, collection, serverTimestamp } from 'firebase/firestore';
-import { customerServices, REQUESTS, type CustomerProfile } from './customerStore';
+import { customerServices, isCustomerIdentity, REQUESTS, type CustomerProfile } from './customerStore';
 import { referenceDay,referenceInitials,formatRequestReference,REFERENCE_COUNTERS } from './requestReference';
 import type { ServiceId } from '../types/consultation';
 import { runReferenceTransaction } from './referenceTransaction';
@@ -11,7 +11,7 @@ import { runReferenceTransaction } from './referenceTransaction';
 export async function createReferencedSupportRequest(profile:CustomerProfile,serviceId:ServiceId,consultantId:string|null,requirement:string):Promise<string>{
   const {auth,db}=await customerServices();
   const checkIdentity=()=>{
-    if(auth.currentUser?.uid!==profile.uid||!auth.currentUser?.isAnonymous)
+    if(auth.currentUser?.uid!==profile.uid||!isCustomerIdentity(auth.currentUser))
       throw new Error('Please log in again.');
   };
   checkIdentity();

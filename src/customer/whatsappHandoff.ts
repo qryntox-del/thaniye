@@ -8,9 +8,10 @@ let memory:Handoff|null=null;
 export function fullName(name:string){
   return name.trim().replace(/[\u0000-\u001f\u007f]/g,' ').trim().replace(/\s+/g,' ').slice(0,80)||'Customer';
 }
-export function whatsappDraft(reference:string,name:string,gender:string){
+export function whatsappDraft(reference:string,name:string,gender:string,serviceTitle:string){
   const displayGender=gender.replace(/[\u0000-\u001f\u007f]/g,' ').slice(0,40);
-  return ['Hello Thaniye, I would like to request support.', 'Request reference: '+reference, 'Full name: '+fullName(name), 'Gender: '+displayGender].join('\n');
+  const displayService=serviceTitle.replace(/[\u0000-\u001f\u007f]/g,' ').replace(/\s+/g,' ').trim();
+  return ['Hello Thaniye, I would like to request support.', 'Request reference: '+reference, 'Full name: '+fullName(name), 'Gender: '+displayGender, 'Support requested: '+displayService].join('\n');
 }
 export function rememberWhatsAppHandoff(uid:string,reference:string){
   memory={uid,reference,at:Date.now()};

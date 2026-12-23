@@ -31,7 +31,7 @@ export function CustomerRequestModal({profile,services,consultants,initialServic
   const submitting=useRef(false);
   const whatsapp=service?buildServiceWhatsAppLink(service):null;
   function changeService(next:ServiceId|''){
-    setServiceId(next);setConsultantId('');setError('');
+    setServiceId(next);setConsultantId('');setConsent(false);setError('');
     if(requirement===initialTopic)setRequirement('');
   }
   async function submit(e:FormEvent) {
@@ -55,10 +55,10 @@ export function CustomerRequestModal({profile,services,consultants,initialServic
       const fresh = buildServiceWhatsAppLink(service);
       if (!fresh.isReady || !fresh.deepLinkUrl) throw new Error('Official WhatsApp is unavailable.');
       // The consented request is stored first. Only the explicitly consented
-      // full name, gender and reference enter the WhatsApp draft.
+      // full name, gender, selected service and reference enter the WhatsApp draft.
       const id=await createReferencedSupportRequest(profile,service.id,consultant?.id??null,requirement);
       const url=new URL(fresh.deepLinkUrl);
-      url.searchParams.set('text',whatsappDraft(id,profile.name,genderLabels[profile.gender]));
+      url.searchParams.set('text',whatsappDraft(id,profile.name,genderLabels[profile.gender],service.title));
       setSaved({id,url:url.toString()});
       trackEngagementEvent({eventType:'whatsapp_link_click',serviceId:service.id,consultantId:consultant?.id,destinationType:'official_business_service'});
       rememberWhatsAppHandoff(profile.uid,id);
@@ -73,7 +73,7 @@ export function CustomerRequestModal({profile,services,consultants,initialServic
       {service&&<label>Consultant<select value={consultantId} disabled={busy||!!onBack} onChange={e=>{setConsultantId(e.target.value);setError('');}}><option value="">Thaniye care team</option>{consultantId&&!consultant&&<option value={consultantId} disabled>Previously selected consultant (unavailable)</option>}{matchingConsultants.map(item=><option key={item.id} value={item.id}>{item.fullName}</option>)}</select></label>}
       <label>Support enquiry <small>(optional)</small><textarea value={requirement} onChange={e=>setRequirement(e.target.value)} maxLength={280} rows={3} disabled={busy} placeholder="A brief description of the support you are looking for."/></label>
       <p className="tc-note">Please do not include medical records, diagnoses, financial account numbers or other sensitive details.</p>
-      <label className="tc-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required disabled={busy}/><span>I agree to save my details and request with the authorised Thaniye care team. I also agree to include my full name ({fullName(profile.name)}), gender ({genderLabels[profile.gender]}) and request reference in the WhatsApp draft. My entered mobile number and enquiry will not be added to the draft.</span></label>
+      <label className="tc-consent"><input type="checkbox" checked={consent} onChange={e=>setConsent(e.target.checked)} required disabled={busy}/><span>I agree to save my details and request with the authorised Thaniye care team. I also agree to include my full name ({fullName(profile.name)}), gender ({genderLabels[profile.gender]}), selected service ({service?.title??'choose a service'}) and request reference in the WhatsApp draft. My entered mobile number and enquiry will not be added to the draft.</span></label>
       {service&&!whatsapp?.isReady&&<p className="tc-error" role="alert">WhatsApp support is temporarily unavailable. Please try again shortly.</p>}
       {error&&<p className="tc-error" role="alert">{error}</p>}
       <button className="tc-primary" type="submit" disabled={busy}>{busy?'Saving request…':'Continue to WhatsApp'}<ArrowRight size={17}/></button>

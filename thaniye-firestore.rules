@@ -288,15 +288,33 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // V8: private anonymous-session customer records and consultation requests.
+    // Private customer records: legacy anonymous UID or verified email/password UID.
     function thV8Admin() {
       return request.auth != null &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
     }
+    function thV8VerifiedPassword() {
+      return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider == 'password' &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() <= 254;
+    }
+    function thV8LegacyUnlinked(uid) {
+      let path = /databases/$(database)/documents/thaniye_customers/$(uid);
+      return request.auth.token.firebase.sign_in_provider == 'anonymous' &&
+        (!exists(path) || !get(path).data.keys().hasAny(['email']));
+    }
     function thV8Owner(uid) {
       return request.auth != null && request.auth.uid == uid &&
-        request.auth.token.firebase.sign_in_provider == 'anonymous';
+        (thV8VerifiedPassword() || thV8LegacyUnlinked(uid));
+    }
+    function thV8ValidProfileEmail(d) {
+      return (thV8VerifiedPassword() && d.keys().hasAll(['email']) &&
+        d.email == request.auth.token.email) ||
+        (request.auth.token.firebase.sign_in_provider == 'anonymous' &&
+          !d.keys().hasAny(['email']));
     }
     function thV8DeleteAdmin() {
       return thV8Admin() && request.auth.token.firebase.sign_in_provider != 'anonymous';
@@ -329,7 +347,8 @@ service cloud.firestore {
     function thV8ValidCustomer(uid) {
       let d = request.resource.data;
       return d.keys().hasAll(['uid','careId','name','phone','gender','consentVersion','createdAt','lastLoginAt']) &&
-        d.keys().hasOnly(['uid','careId','name','phone','gender','consentVersion','createdAt','lastLoginAt','referenceDay','referenceInitials','referenceSerial','publicReference','careAllocationId']) &&
+        d.keys().hasOnly(['uid','careId','name','phone','gender','email','consentVersion','createdAt','lastLoginAt','referenceDay','referenceInitials','referenceSerial','publicReference','careAllocationId']) &&
+        thV8ValidProfileEmail(d) &&
         (thCareLegacy(d) || thCareNumbered(d)) &&
         d.uid == uid && d.careId == 'TH-' + uid &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 80 &&
@@ -363,7 +382,9 @@ service cloud.firestore {
         thCareProfileAllocation(uid,request.resource.data,thRefToday());
       allow update: if (thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
         resource.data.consentVersion == 'customer-v2' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt'])) || thCareAdminBackfill(uid);
+        (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt']) ||
+          (thV8VerifiedPassword() &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt','email'])))) || thCareAdminBackfill(uid);
       allow delete: if thV8DeleteAdmin() && thV8Removed(uid) &&
         (thCareLegacy(resource.data) ||
           (thCareToken(resource.data.careAllocationId) &&
@@ -492,7 +513,7 @@ service cloud.firestore {
         (thV8DeleteAdmin() ? thRefAdminBackfillCounter(day) : thRefCounterValid(day));
     }
     match /thaniye_reference_counters/{day} {
-      // A new anonymous customer can read today's opaque aggregate before
+      // A new authenticated customer can read today's opaque aggregate before
       // registration; historic counts and private receipts stay admin-only.
       allow get: if thV8DeleteAdmin() ||
         (request.auth != null && thV8Owner(request.auth.uid) && !thV8Removed(request.auth.uid) && day == thRefToday());

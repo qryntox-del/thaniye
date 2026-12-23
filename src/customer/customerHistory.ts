@@ -1,5 +1,5 @@
 import { collection, documentId, getDocsFromServer, limit, orderBy, query, startAfter, where, type QueryDocumentSnapshot } from 'firebase/firestore';
-import { customerServices, CUSTOMERS, REQUESTS, parseCustomer, type CustomerProfile, type RequestStatus } from './customerStore';
+import { customerServices, isCustomerIdentity, CUSTOMERS, REQUESTS, parseCustomer, type CustomerProfile, type RequestStatus } from './customerStore';
 import { withDeadline } from '../integrations/publicRequest';
 import { SERVICES_DATA } from '../data/services';
 import { requestDisplayReference } from './requestReference';
@@ -30,12 +30,12 @@ async function adminServices(){
   return {auth,db,admin};
 }
 // In the customer case the only identity used for the query is the signed-in
-// anonymous Firebase UID. An entered mobile number is never an authorization.
+// authenticated Firebase UID. An entered mobile number is never an authorization.
 export async function readRequestHistory(uid:string,scope:HistoryScope,cursor?:QueryDocumentSnapshot){
   const {auth,db,admin}=scope==='admin'?await adminServices():{...await customerServices(),admin:null};
   const identity=scope==='admin'?admin:uid;
   const user=auth.currentUser;
-  if(!identity||!user||user.uid!==identity||(scope==='customer'&&!user.isAnonymous))throw new Error('Sign in again to view this history.');
+  if(!identity||!user||user.uid!==identity||(scope==='customer'&&!isCustomerIdentity(user)))throw new Error('Sign in again to view this history.');
   const base=collection(db,REQUESTS);
   // Equality + document ID ordering uses the ordinary field index. Sort loaded
   // pages by actual timestamps in the UI; no broad unfiltered list.
