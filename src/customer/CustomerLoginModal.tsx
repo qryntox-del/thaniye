@@ -58,7 +58,7 @@ export function CustomerLoginModal({profile,dashboard,sessionError,onClose,onCom
     <button type="button" className="tc-secondary" onClick={()=>setHistory(value=>!value)} aria-expanded={history}>{history?'Hide request history':'View request history'}</button>
     {history&&<RequestHistoryList key={profile.uid} uid={profile.uid} scope="customer"/>}
     <p className="tc-note">{remembered?'You are staying signed in on this browser. Sign out before someone else uses this device.':'You are signed in for this session. Keep your login on this device only if it is private.'}</p>
-    {!remembered&&<button type="button" className="tc-secondary" onClick={()=>void rememberCurrent()} disabled={busy}>Keep me signed in on this device</button>}
+    <button type="button" className="tc-secondary" onClick={()=>void rememberCurrent()} disabled={busy}>{remembered?'Refresh saved sign-in':'Keep me signed in on this device'}</button>
     {error&&<p ref={errorRef} className="tc-error" role="alert">{error}</p>}
     <button type="button" className="tc-secondary" onClick={()=>void logout()} disabled={busy}><LogOut size={17}/> Sign out</button>
   </CustomerDialog>;
@@ -74,7 +74,7 @@ export function CustomerLoginModal({profile,dashboard,sessionError,onClose,onCom
       {busy&&<p className="tc-note" role="status" aria-live="polite">{stage}</p>}
       <button className="tc-primary" type="submit" disabled={busy}>{busy?stage:'Continue'}<ArrowRight size={17}/></button>
       {profile&&<button type="button" className="tc-text-button" disabled={busy} onClick={()=>void logout(false)}>Use different details</button>}
-      <p className="tc-note">Your number is not verified. If you keep your login, this browser can restore your account after closing. Clearing browser data, using another browser or signing out may require registration again. Sign out on shared devices.</p>
+      <p className="tc-note">Your number is not verified. On a private device, keep your login to return using the same regular browser. Incognito mode, other browsers, cleared website data or signing out can remove access to this account. Sign out on shared devices.</p>
     </form>
   </CustomerDialog>;
 }

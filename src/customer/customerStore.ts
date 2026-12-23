@@ -1,10 +1,10 @@
 import { getApps, initializeApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, signInAnonymously, type Auth, type User } from 'firebase/auth';
+import { initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, signInAnonymously, type Auth, type User } from 'firebase/auth';
 import { getFirestore, doc, getDocFromServer, serverTimestamp, collection, setDoc, writeBatch } from 'firebase/firestore';
 import { configureAppCheck } from '../lib/firebaseAppCheck';
 import { firebaseConfig } from '../lib/firebaseConfig';
 import type { ServiceId } from '../types/consultation';
-import {remembersDevice,setRememberDevice,clearRememberDevice} from './rememberDevice';
+import {customerPersistenceOrder,storageUsable,sessionOnlyDevice,setRememberDevice,setSessionOnlyDevice,clearRememberDevice,markReturningDevice} from './rememberDevice';
 import {allocateCareReference,displayCareId} from './careReference';
 import {runReferenceTransaction} from './referenceTransaction';
 
@@ -31,11 +31,9 @@ async function connect() {
   const app = getApps().find(a => a.name === 'thaniye-customer-v8') ?? initializeApp(firebaseConfig, 'thaniye-customer-v8');
   configureAppCheck(app);
   // Keep the named customer app separate from memory-only administrator auth.
-  // An earlier session-only customer is not silently migrated to durable storage.
-  // Only an explicit private-device preference lets Firebase restore LOCAL auth.
-  const persistence=remembersDevice()
-    ? [browserLocalPersistence,browserSessionPersistence,inMemoryPersistence]
-    : [browserSessionPersistence,inMemoryPersistence];
+  // Restore Firebase-managed local credentials even if the optional preference
+  // marker was lost. Explicit shared-device selection is still session-only.
+  const persistence=customerPersistenceOrder(browserLocalPersistence,indexedDBLocalPersistence,browserSessionPersistence,inMemoryPersistence);
   const auth = initializeAuth(app, { persistence });
   return { auth, db: getFirestore(app) };
 }
@@ -43,29 +41,38 @@ export function customerServices() {
   if (!connection) connection = timed(connect(), 10000, 'Could not connect to Thaniye. Check your connection and retry.').catch(error => { connection = undefined; throw error; });
   return connection;
 }
-async function chooseCustomerPersistence(auth:Auth,remember:boolean):Promise<boolean>{
+async function chooseCustomerPersistence(auth:Auth,remember:boolean):Promise<void>{
+  // Select persistence BEFORE a new anonymous sign-in, not after the database
+  // write. For an existing UID, select only after verifying the saved profile.
   if(remember){
-    try{
-      setRememberDevice();
-      await setPersistence(auth,browserLocalPersistence);
-      return true;
-    }catch{
-      clearRememberDevice();
-    }
+    if(!storageUsable('localStorage'))throw new Error('This browser cannot save your login. Open Thaniye in your regular browser, or uncheck Keep me signed in to continue temporarily.');
+    await setPersistence(auth,browserLocalPersistence);
+    // If changing from explicit session mode, allow the SDK to restore the
+    // private credential even if the page closes before profile creation.
+    if(sessionOnlyDevice())clearRememberDevice();
+    return;
   }
-  // A shared device, or blocked local storage: stay session-only if available,
-  // with an in-memory fallback. Never store a custom UID or profile as a login.
-  clearRememberDevice();
-  try{await setPersistence(auth,browserSessionPersistence);}
-  catch{await setPersistence(auth,inMemoryPersistence);}
-  return false;
+  if(storageUsable('sessionStorage')){
+    try{await setPersistence(auth,browserSessionPersistence);}
+    catch{await setPersistence(auth,inMemoryPersistence);}
+  }else await setPersistence(auth,inMemoryPersistence);
+  setSessionOnlyDevice();
+}
+function rememberVerifiedProfile(remember:boolean):void {
+  // Only mark a verified saved profile as a remembered registration.
+  if(remember)setRememberDevice();
+  else setSessionOnlyDevice();
+  markReturningDevice();
 }
 export async function keepCustomerSignedIn(uid:string):Promise<boolean>{
   const {auth}=await customerServices();
   await auth.authStateReady();
   const user=auth.currentUser;
   if(!user||user.uid!==uid||!user.isAnonymous)throw new Error('Sign in to your own account first.');
-  return chooseCustomerPersistence(auth,true);
+  await chooseCustomerPersistence(auth,true);
+  if(auth.currentUser?.uid!==uid)throw new Error('Session changed. Please try again.');
+  rememberVerifiedProfile(true);
+  return true;
 }
 export function normalizePhone(raw: string) {
   const value = raw.trim().replace(/[\s()-]/g, '');
@@ -96,6 +103,8 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
   const {auth,db}=await timed(customerServices(),10000,'Could not connect to Firebase. Check your internet connection and configuration, then retry.');
   await timed(auth.authStateReady(),10000,'The authentication service did not respond. Check the connection and retry.');
   onStage('Starting your private session…');
+  const alreadyAuthenticated=!!auth.currentUser;
+  if(!alreadyAuthenticated && !signingIn)await chooseCustomerPersistence(auth,remember);
   if (!auth.currentUser && !signingIn) {
     signingIn=signInAnonymously(auth).then(result=>result.user).finally(()=>{signingIn=undefined;});
   }
@@ -121,8 +130,9 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
     return {uid:user.uid,name,gender,phone,careId:fields.publicReference} satisfies CustomerProfile;
   }),20000,'The database did not confirm the save. Check your connection and Firestore rules, then retry with the same details.');
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
-  await chooseCustomerPersistence(auth,remember);
+  if(alreadyAuthenticated)await chooseCustomerPersistence(auth,remember);
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
+  try{rememberVerifiedProfile(remember);}catch{/* Firebase still owns the persisted session; the dashboard can retry the preference. */}
   return {user,profile};
 }
 export async function createSupportRequest(profile: CustomerProfile, serviceId: ServiceId, consultantId: string | null, requirement: string, requestId?: string) {
