@@ -355,51 +355,82 @@ service cloud.firestore {
     function thRefPad4(n) {
       return (n < 10 ? '000' : n < 100 ? '00' : n < 1000 ? '0' : '') + string(n);
     }
-    function thRefToday() {
-      let day = request.time + duration.value(330, 'm');
+    function thRefDay(at) {
+      let day = at + duration.value(330, 'm');
       return string(day.year()) + thRefPad2(day.month()) + thRefPad2(day.day());
     }
+    function thRefToday() { return thRefDay(request.time); }
     function thRefActiveCustomer() {
       return request.auth != null && thV8Owner(request.auth.uid) &&
         !thV8Removed(request.auth.uid) &&
         exists(/databases/$(database)/documents/thaniye_customers/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/thaniye_customers/$(request.auth.uid)).data.consentVersion == 'customer-v2';
     }
+    function thRefFormatValid(d, day) {
+      return d.referenceDay == day &&
+        d.referenceInitials is string && d.referenceInitials.matches('^[A-Z]{2}$') &&
+        d.referenceSerial is int && d.referenceSerial >= 1 && d.referenceSerial <= 9999 &&
+        d.publicReference == 'TH' + d.referenceDay + '/' + d.referenceInitials + '/' + thRefPad4(d.referenceSerial);
+    }
     function thRefRequestFields(d, id) {
       let counter = getAfter(/databases/$(database)/documents/thaniye_reference_counters/$(d.referenceDay)).data;
-      return d.referenceDay == thRefToday() &&
-        d.referenceInitials is string && d.referenceInitials.matches('^[A-Z]{2}$') &&
-        d.referenceSerial is int && d.referenceSerial >= 1 && d.referenceSerial <= 999999999 &&
-        d.publicReference == 'TH' + d.referenceDay + '/' + d.referenceInitials + '/' + thRefPad4(d.referenceSerial) &&
+      return thRefFormatValid(d, thRefToday()) &&
         counter.count == d.referenceSerial && counter.lastRequestId == id && counter.updatedAt == request.time;
+    }
+    function thRefCounterShape(d) {
+      return d.keys().hasAll(['count','lastRequestId','updatedAt']) &&
+        d.keys().hasOnly(['count','lastRequestId','updatedAt']) &&
+        d.count is int && d.count >= 1 && d.count <= 9999 &&
+        d.lastRequestId is string && d.lastRequestId.matches('^[A-Za-z0-9_-]{1,150}$') &&
+        d.updatedAt == request.time;
     }
     function thRefCounterValid(day) {
       let d = request.resource.data;
       let refPath = /databases/$(database)/documents/thaniye_support_requests/$(d.lastRequestId);
       let newRequest = getAfter(refPath).data;
-      return thRefActiveCustomer() && day == thRefToday() &&
-        d.keys().hasAll(['count','lastRequestId','updatedAt']) &&
-        d.keys().hasOnly(['count','lastRequestId','updatedAt']) &&
-        d.count is int && d.count >= 1 && d.count <= 999999999 &&
-        d.lastRequestId is string && d.lastRequestId.matches('^[A-Za-z0-9_-]{1,150}$') &&
-        d.updatedAt == request.time &&
+      return thRefActiveCustomer() && day == thRefToday() && thRefCounterShape(d) &&
         !exists(refPath) &&
         newRequest.uid == request.auth.uid && newRequest.createdAt == request.time &&
         newRequest.referenceDay == day && newRequest.referenceSerial == d.count;
     }
+    // Historical migration is restricted to adding the four reference fields
+    // on a legacy record. No private profile, request or status data is changed.
+    function thRefLegacyBackfill(old, next) {
+      return !old.keys().hasAny(['referenceDay','referenceInitials','referenceSerial','publicReference']) &&
+        old.createdAt is timestamp &&
+        next.keys().hasAll(['referenceDay','referenceInitials','referenceSerial','publicReference']) &&
+        next.diff(old).affectedKeys().hasOnly(['referenceDay','referenceInitials','referenceSerial','publicReference']) &&
+        !thV8Removed(old.uid) &&
+        exists(/databases/$(database)/documents/thaniye_customers/$(old.uid)) &&
+        thRefFormatValid(next, thRefDay(old.createdAt));
+    }
+    function thRefAdminBackfillRequest(id) {
+      let d = request.resource.data;
+      let counter = getAfter(/databases/$(database)/documents/thaniye_reference_counters/$(d.referenceDay)).data;
+      return thV8DeleteAdmin() && thRefLegacyBackfill(resource.data,d) &&
+        counter.count == d.referenceSerial && counter.lastRequestId == id && counter.updatedAt == request.time;
+    }
+    function thRefAdminBackfillCounter(day) {
+      let d = request.resource.data;
+      let refPath = /databases/$(database)/documents/thaniye_support_requests/$(d.lastRequestId);
+      let old = get(refPath).data;
+      let next = getAfter(refPath).data;
+      return thV8DeleteAdmin() && thRefCounterShape(d) && thRefLegacyBackfill(old,next) &&
+        next.referenceDay == day && next.referenceSerial == d.count;
+    }
     match /thaniye_reference_counters/{day} {
-      allow get: if thRefActiveCustomer() && day == thRefToday();
+      allow get: if thV8DeleteAdmin() || (thRefActiveCustomer() && day == thRefToday());
       allow list, delete: if false;
-      allow create: if thRefCounterValid(day) && request.resource.data.count == 1;
-      allow update: if thRefCounterValid(day) && request.resource.data.count == resource.data.count + 1;
+      allow create: if request.resource.data.count == 1 &&
+        (thV8DeleteAdmin() ? thRefAdminBackfillCounter(day) : thRefCounterValid(day));
+      allow update: if request.resource.data.count == resource.data.count + 1 &&
+        (thV8DeleteAdmin() ? thRefAdminBackfillCounter(day) : thRefCounterValid(day));
     }
     function thV8ValidRequest(id) {
       let d = request.resource.data;
-      return d.keys().hasAll(['uid','serviceId','consultantId','requirement','status','consentVersion','createdAt','updatedAt']) &&
-        (d.keys().hasOnly(['uid','serviceId','consultantId','requirement','status','consentVersion','createdAt','updatedAt']) ||
-          (d.keys().hasAll(['referenceDay','referenceInitials','referenceSerial','publicReference']) &&
-           d.keys().hasOnly(['uid','serviceId','consultantId','requirement','status','consentVersion','createdAt','updatedAt','referenceDay','referenceInitials','referenceSerial','publicReference']) &&
-           d.consentVersion == 'support-v3' && thRefRequestFields(d,id))) &&
+      return d.keys().hasAll(['uid','serviceId','consultantId','requirement','status','consentVersion','createdAt','updatedAt','referenceDay','referenceInitials','referenceSerial','publicReference']) &&
+        d.keys().hasOnly(['uid','serviceId','consultantId','requirement','status','consentVersion','createdAt','updatedAt','referenceDay','referenceInitials','referenceSerial','publicReference']) &&
+        d.consentVersion == 'support-v3' && thRefRequestFields(d,id) &&
         thV8Owner(d.uid) && !thV8Removed(d.uid) &&
         exists(/databases/$(database)/documents/thaniye_customers/$(d.uid)) &&
         get(/databases/$(database)/documents/thaniye_customers/$(d.uid)).data.consentVersion == 'customer-v2' &&
@@ -412,10 +443,10 @@ service cloud.firestore {
       allow get: if thV8Admin() || (thV8Owner(resource.data.uid) && !thV8Removed(request.auth.uid));
       allow list: if thV8Admin() || (thV8Owner(resource.data.uid) && !thV8Removed(request.auth.uid) && request.query.limit != null && request.query.limit <= 40);
       allow create: if thV8ValidRequest(id);
-      allow update: if thV8Admin() &&
+      allow update: if (thV8Admin() &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt']) &&
         request.resource.data.status in ['awaiting_confirmation','received','resolved','cancelled'] &&
-        request.resource.data.updatedAt == request.time;
+        request.resource.data.updatedAt == request.time) || thRefAdminBackfillRequest(id);
       allow delete: if thV8DeleteAdmin() && thV8Removed(resource.data.uid);
     }
 

@@ -9,6 +9,7 @@ import type { ProfileRecord } from './directorySchema';
 import './customer-records.css';
 import {AdminPhoneHistory} from './AdminPhoneHistory';
 import {deleteCustomerRecords} from './deleteCustomerRecords';
+import {backfillRequestReferences} from './backfillRequestReferences';
 import { requestDisplayReference,PUBLIC_REFERENCE_PATTERN,LEGACY_REFERENCE_PATTERN } from '../customer/requestReference';
 
 const statuses:Record<RequestStatus,string>={awaiting_confirmation:'Awaiting WhatsApp confirmation',received:'Received',resolved:'Resolved',cancelled:'Cancelled'};
@@ -27,6 +28,7 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
   const [saving,setSaving]=useState<string|null>(null);
   const [notice,setNotice]=useState('');
   const deleting=useRef(false);
+  const updatingReferences=useRef(false);
   const cursor=useRef<QueryDocumentSnapshot|null>(null);
   const generation=useRef(0);
   const customers=mode==='customers';
@@ -99,6 +101,26 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
       setDrafts(old=>{const copy={...old};delete copy[id];return copy;});
     }catch(e){if(token===generation.current)setError(customerError(e));}finally{if(token===generation.current)setSaving(null);}
   }
+  async function updateReferences(){
+    if(customers||busy||saving||updatingReferences.current)return;
+    if(!window.confirm('Assign standard reference IDs to all older support requests?\n\nAlready issued references, customer profiles, dates, status and request contents stay unchanged. Older requests receive the next available number for their original India date. Old WhatsApp messages still work in exact reference search. Continue?'))return;
+    updatingReferences.current=true;
+    const token=++generation.current;
+    setBusy(true);setError('');setNotice('Checking older requests…');setPhoneHistory(null);
+    try{
+      const result=await backfillRequestReferences(progress=>{
+        if(token===generation.current)setNotice('Updated '+progress.updated+' · already numbered '+progress.existing+' · needs review '+progress.review);
+      },()=>token===generation.current);
+      if(token!==generation.current)return;
+      setSearch('');setStatus('all');
+      const reloadToken=generation.current+1;
+      await load();
+      if(reloadToken!==generation.current)return;
+      setNotice('Reference update complete: '+result.updated+' updated, '+result.existing+' already numbered, '+result.review+' need review.');
+    }catch(e){
+      if(token===generation.current){setError('Reference update paused. Completed updates are safe to keep. Retry Update old references. '+customerError(e));setBusy(false);}
+    }finally{updatingReferences.current=false;}
+  }
   async function removeCustomer(row:Row){
     if(!customers||busy||saving||deleting.current)return;
     const uid=row.id;
@@ -129,6 +151,7 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
     {customers&&<button type="button" className="tf-secondary" disabled={!search.trim()||busy||!!saving} onClick={findNumberHistory}><Search size={15}/> Find number history</button>}
     {phoneHistory&&<AdminPhoneHistory key={phoneHistory.phone+':'+(phoneHistory.uid??'')} phone={phoneHistory.phone} initialUid={phoneHistory.uid} onClose={()=>setPhoneHistory(null)}/>}
     {!customers&&<button type="button" className="tf-secondary" disabled={busy||!!saving||!search.trim()} onClick={()=>void findReference()}><Search size={15}/> Find exact reference</button>}
+    {!customers&&<button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void updateReferences()}>Update old references</button>}
     {error&&<p className="tf-message tf-alert" role="alert">{error}</p>}
     {notice&&<p className="tf-message" role="status">{notice}</p>}
     <p className="tc-admin-count" role="status">{busy?'Loading records…':filtered.length+' shown · '+rows.length+' loaded'}</p>

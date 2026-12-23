@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Brain, ChevronDown, Heart, Pause, Play, TrendingUp } from 'lucide-react';
+import { useEffect, useId, useRef, useState } from 'react';
+import { ArrowRight, Brain, ChevronDown, Heart, TrendingUp } from 'lucide-react';
 import type { ServiceId, ServiceItem } from '../../types/consultation';
+import { buildGeneralWhatsAppLink } from '../../integrations/whatsapp';
 import mentalVideo from '../../assets/service-cinema/mental-health.mp4';
 import mentalPoster from '../../assets/service-cinema/mental-health.webp';
 import financialVideo from '../../assets/service-cinema/financial-guidance.mp4';
@@ -35,8 +36,8 @@ interface HeroServiceSelectorProps {
   onContinue: (serviceId: ServiceId, topic: string | null) => void;
 }
 
-// A real video node exists before the visitor taps Play. The video source
-// is only attached on demand, so offscreen cards and Data Saver use posters.
+// Attach sources only while visible and automatic motion is allowed.
+// Offscreen cards and Data Saver use posters.
 function startPreview(video: HTMLVideoElement, source: string): Promise<void> {
   video.loop = true;
   video.defaultMuted = true;
@@ -50,12 +51,11 @@ function startPreview(video: HTMLVideoElement, source: string): Promise<void> {
   return video.play();
 }
 
-function ServiceCardMedia({ source, poster, shouldPlay, startDelay, onBlocked }: {
+function ServiceCardMedia({ source, poster, shouldPlay, startDelay }: {
   source: string;
   poster: string;
   shouldPlay: boolean;
   startDelay: number;
-  onBlocked: () => void;
 }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   useEffect(() => {
@@ -68,7 +68,7 @@ function ServiceCardMedia({ source, poster, shouldPlay, startDelay, onBlocked }:
     let active = true;
     const timer = window.setTimeout(() => {
       void startPreview(video, source).catch(error => {
-        if (active && error?.name !== 'AbortError') onBlocked();
+        if (active && error?.name !== 'AbortError') video.style.opacity = '0';
       });
     }, startDelay);
     return () => {
@@ -76,7 +76,7 @@ function ServiceCardMedia({ source, poster, shouldPlay, startDelay, onBlocked }:
       window.clearTimeout(timer);
       video.pause();
     };
-  }, [source, shouldPlay, startDelay, onBlocked]);
+  }, [source, shouldPlay, startDelay]);
 
   return (
     <span className="ths-card-media" aria-hidden="true">
@@ -84,7 +84,7 @@ function ServiceCardMedia({ source, poster, shouldPlay, startDelay, onBlocked }:
       <video className="ths-card-video" ref={videoRef}
         data-preview-source={source} poster={poster} muted loop playsInline preload="none"
         tabIndex={-1} aria-hidden="true" onPlaying={event => {event.currentTarget.style.opacity = '';}}
-        onError={event => {event.currentTarget.style.opacity = '0';onBlocked();}} />
+        onError={event => {event.currentTarget.style.opacity = '0';}} />
       <span className="ths-card-scrim" />
     </span>
   );
@@ -103,12 +103,8 @@ export function HeroServiceSelector({ services, onContinue }: HeroServiceSelecto
   const [inView, setInView] = useState(false);
   const [pageVisible, setPageVisible] = useState(false);
   const [allowAutomaticMotion, setAllowAutomaticMotion] = useState(false);
-  const [playPreference, setPlayPreference] = useState<boolean | null>(null);
-  const [blocked, setBlocked] = useState(false);
-  const onBlocked = useCallback(() => setBlocked(true), []);
-  const wantsPlayback = playPreference ?? allowAutomaticMotion;
-  const shouldPlay = wantsPlayback && inView && pageVisible;
-  const pauseAvailable = wantsPlayback && !blocked;
+  const shouldPlay = allowAutomaticMotion && inView && pageVisible;
+  const whatsapp = buildGeneralWhatsAppLink();
 
   useEffect(() => {
     const group = groupRef.current;
@@ -130,9 +126,6 @@ export function HeroServiceSelector({ services, onContinue }: HeroServiceSelecto
     const updatePreferences = () => {
       const allow = !motion.matches && !connection?.saveData;
       setAllowAutomaticMotion(allow);
-      // Respect a newly enabled system preference until the visitor
-      // deliberately chooses Play previews again.
-      if (!allow) { setPlayPreference(null); setBlocked(false); }
     };
     const updateVisibility = () => setPageVisible(!document.hidden);
     updatePreferences();
@@ -159,26 +152,6 @@ export function HeroServiceSelector({ services, onContinue }: HeroServiceSelecto
   const areas = activeService?.focusAreas ?? [];
   const previewAreas = areas.slice(0, 5);
   const remaining = Math.max(0, areas.length - previewAreas.length);
-
-  function togglePlayback() {
-    const videos = groupRef.current?.querySelectorAll<HTMLVideoElement>('video[data-preview-source]');
-    setBlocked(false);
-    if (pauseAvailable) {
-      setPlayPreference(false);
-      videos?.forEach(video => video.pause());
-      return;
-    }
-    setPlayPreference(true);
-    // Invoke play() directly inside the click event for iOS autoplay policies.
-    videos?.forEach(video => {
-      const source = video.dataset.previewSource;
-      if (source && !video.closest('button')?.disabled) {
-        void startPreview(video, source).catch(error => {
-          if (error?.name !== 'AbortError') onBlocked();
-        });
-      }
-    });
-  }
 
   function closePreview() {
     const previousId = activeId;
@@ -207,7 +180,7 @@ export function HeroServiceSelector({ services, onContinue }: HeroServiceSelecto
                 if (expanded) closePreview();
                 else setActiveId(id);
               }}>
-              <ServiceCardMedia source={video} poster={poster} shouldPlay={shouldPlay && available} startDelay={200 + index * 550} onBlocked={onBlocked} />
+              <ServiceCardMedia source={video} poster={poster} shouldPlay={shouldPlay && available} startDelay={200 + index * 550} />
               <span className="ths-choice-icon" data-service={id}>
                 <Icon size={id === 'lifestyle-coaching' ? 23 : 26} strokeWidth={id === 'financial-advisory-support' ? 2 : 1.8} aria-hidden="true" />
               </span>
@@ -222,14 +195,16 @@ export function HeroServiceSelector({ services, onContinue }: HeroServiceSelecto
           );
         })}
       </div>
-      <div className="ths-motion-actions">
-        <button type="button" className="ths-motion-control"
-          style={{ width: 32, height: 32, padding: 0 }}
-          aria-label={pauseAvailable ? 'Pause service videos' : 'Play service videos'}
-          title={pauseAvailable ? 'Pause service videos' : 'Play service videos'}
-          onClick={togglePlayback}>
-          {pauseAvailable ? <Pause size={13} fill="currentColor" aria-hidden="true" /> : <Play size={13} fill="currentColor" aria-hidden="true" />}
-        </button>
+      <div className="ths-contact-actions">
+        {whatsapp.isReady && whatsapp.deepLinkUrl && (
+          <a className="ths-whatsapp-control" href={whatsapp.deepLinkUrl}
+            target="_blank" rel="noopener noreferrer"
+            aria-label="Chat with Thaniye on WhatsApp" title="Chat with Thaniye on WhatsApp">
+            <svg viewBox="0 0 24 24" width="23" height="23" fill="currentColor" aria-hidden="true" focusable="false">
+              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.198.297-.767.966-.94 1.164-.173.198-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.52.149-.174.198-.298.297-.496.1-.199.05-.372-.025-.521-.074-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.009-.372-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.015-1.04 2.479 0 1.463 1.065 2.876 1.213 3.074.149.198 2.095 3.2 5.076 4.487.709.306 1.262.489 1.693.625.712.227 1.36.195 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347M12.05 21.75h-.004a9.86 9.86 0 0 1-5.031-1.377l-.361-.214-3.741.982.998-3.648-.235-.374a9.86 9.86 0 0 1-1.514-5.26c.002-5.45 4.436-9.884 9.892-9.884 2.64.001 5.122 1.03 6.988 2.898a9.825 9.825 0 0 1 2.895 6.994c-.003 5.45-4.437 9.883-9.887 9.883m8.413-18.297A11.815 11.815 0 0 0 12.05 0C5.485 0 .142 5.343.14 11.91a11.87 11.87 0 0 0 1.59 5.954L.04 24l6.284-1.648a11.9 11.9 0 0 0 5.72 1.457h.005C18.61 23.809 23.94 18.466 23.943 11.9a11.821 11.821 0 0 0-3.48-8.447"/>
+            </svg>
+          </a>
+        )}
       </div>
 
       {!choices.some(choice => services.some(service => service.id === choice.id)) && (

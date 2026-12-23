@@ -1,6 +1,6 @@
 // Public request reference is separate from the private Firestore document ID.
 export const REFERENCE_COUNTERS='thaniye_reference_counters';
-export const MAX_REFERENCE_SERIAL=999999999;
+export const MAX_REFERENCE_SERIAL=9999;
 export const PUBLIC_REFERENCE_PATTERN=/^TH[0-9]{8}\/[A-Z]{2}\/[0-9]{4,9}$/;
 export const LEGACY_REFERENCE_PATTERN=/^[A-Za-z0-9_-]{1,150}$/;
 
@@ -20,7 +20,7 @@ export function referenceInitials(name:string):string {
 export function formatRequestReference(day:string,initials:string,serial:number):string {
   if(!/^[0-9]{8}$/.test(day)||! /^[A-Z]{2}$/.test(initials)||
     !Number.isSafeInteger(serial)||serial<1||serial>MAX_REFERENCE_SERIAL)
-    throw new Error('Invalid request reference sequence.');
+    throw new Error('Invalid or exhausted daily request reference sequence. Please contact Thaniye.');
   return 'TH'+day+'/'+initials+'/'+String(serial).padStart(4,'0');
 }
 
