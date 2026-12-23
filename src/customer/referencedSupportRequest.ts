@@ -1,7 +1,8 @@
-import { doc, collection, runTransaction, serverTimestamp } from 'firebase/firestore';
+import { doc, collection, serverTimestamp } from 'firebase/firestore';
 import { customerServices, REQUESTS, type CustomerProfile } from './customerStore';
 import { referenceDay,referenceInitials,formatRequestReference,REFERENCE_COUNTERS } from './requestReference';
 import type { ServiceId } from '../types/consultation';
+import { runReferenceTransaction } from './referenceTransaction';
 
 // One transaction allocates the next counter AND creates the private request.
 // Firestore retries a concurrent counter change, so serials cannot collide.
@@ -16,7 +17,7 @@ export async function createReferencedSupportRequest(profile:CustomerProfile,ser
   checkIdentity();
   const requestRef=doc(collection(db,REQUESTS));
   const initials=referenceInitials(profile.name);
-  return runTransaction(db,async tx=>{
+  return runReferenceTransaction(db,async (tx,observe)=>{
     checkIdentity();
     const day=referenceDay();
     const counterRef=doc(db,REFERENCE_COUNTERS,day);
@@ -25,6 +26,7 @@ export async function createReferencedSupportRequest(profile:CustomerProfile,ser
     const previous=snapshot.exists()?snapshot.data().count:0;
     if(typeof previous!=='number'||!Number.isSafeInteger(previous)||previous<0)
       throw new Error('The request sequence is unavailable. Please contact Thaniye.');
+    observe(day,previous);
     const serial=previous+1;
     const publicReference=formatRequestReference(day,initials,serial);
     tx.set(counterRef,{count:serial,lastRequestId:requestRef.id,updatedAt:serverTimestamp()});

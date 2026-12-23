@@ -129,7 +129,7 @@ export function CinematicServiceVideo({
         disablePictureInPicture
         disableRemotePlayback
         tabIndex={-1}
-        onPlaying={() => setPlaying(true)}
+        onPlaying={event => { event.currentTarget.dataset.playing = "true"; setPlaying(true); }}
         onPause={() => setPlaying(false)}
         onError={() => {
           setFailed(true);

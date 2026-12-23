@@ -70,7 +70,7 @@ export function App() {
       setPath(next);
       setHeroServiceId(null);
       setHeroTopic(null);
-      window.scrollTo(0, 0);
+      window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
     }
   };
   const openHeroService = (serviceId: ServiceId, topic: string | null) => {
@@ -80,7 +80,7 @@ export function App() {
     setHeroTopic(topic);
     setPath('/services');
     trackEngagementEvent({ eventType: 'service_selected', serviceId });
-    window.scrollTo(0, 0);
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   };
   const { services, consultants, status: directoryStatus } = usePublicDirectory();
   const testimonials = consultationPlatform.getApprovedTestimonials();

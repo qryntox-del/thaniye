@@ -53,11 +53,13 @@ function ConsultantCarousel({ people, onViewProfile }: {
   const keyboardFocused = useRef(false);
   const interactingUntil = useRef(0);
   const activeRef = useRef(0);
+  const cachedPositions = useRef<number[]>([]);
   const settleTimer = useRef<number | undefined>(undefined);
   const [paused, setPaused] = useState(false);
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [active, setActive] = useState(0);
   const updateActive = useCallback((index: number) => {
+    if (activeRef.current === index) return;
     activeRef.current = index;
     setActive(index);
   }, []);
@@ -65,7 +67,7 @@ function ConsultantCarousel({ people, onViewProfile }: {
   const settle = useCallback(() => {
     const track = trackRef.current;
     if (!track || !loops) return;
-    const targets = snapPositions(track);
+    const targets = cachedPositions.current;
     if (targets.length !== count * 3) return;
     const physical = nearestPosition(targets, track.scrollLeft);
     const logical = logicalIndex(physical, count);
@@ -79,7 +81,7 @@ function ConsultantCarousel({ people, onViewProfile }: {
   const onScroll = useCallback(() => {
     const track = trackRef.current;
     if (!track || !loops) return;
-    const targets = snapPositions(track);
+    const targets = cachedPositions.current;
     if (!targets.length) return;
     updateActive(logicalIndex(nearestPosition(targets, track.scrollLeft), count));
     window.clearTimeout(settleTimer.current);
@@ -89,7 +91,7 @@ function ConsultantCarousel({ people, onViewProfile }: {
     const track = trackRef.current;
     if (!track || !loops) return;
     window.clearTimeout(settleTimer.current);
-    const targets = snapPositions(track);
+    const targets = cachedPositions.current;
     if (targets.length !== count * 3) return;
     let current = nearestPosition(targets, track.scrollLeft);
     if (current < count || current >= count * 2) {
@@ -111,6 +113,7 @@ function ConsultantCarousel({ people, onViewProfile }: {
     const position = () => {
       if (!loops) return;
       const targets = snapPositions(track);
+      cachedPositions.current = targets;
       const target = targets[count + Math.min(activeRef.current, count - 1)];
       if (target !== undefined) track.scrollTo({ left: target, behavior: 'instant' });
     };
@@ -140,7 +143,7 @@ function ConsultantCarousel({ people, onViewProfile }: {
   const focusSlide = (index: number) => {
     const track = trackRef.current;
     if (!track || !loops) return;
-    const target = snapPositions(track)[count + index];
+    const target = cachedPositions.current[count + index];
     if (target === undefined) return;
     markInteraction();
     track.scrollTo({ left: target, behavior: reduced ? 'instant' : 'smooth' });

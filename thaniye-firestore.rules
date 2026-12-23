@@ -315,25 +315,85 @@ service cloud.firestore {
         request.resource.data.keys().hasOnly(['removedAt']) &&
         request.resource.data.removedAt == request.time;
     }
+    function thCareToken(id) {
+      return id is string && id.matches('^CARE:[A-Za-z0-9]{20}$');
+    }
+    function thCareLegacy(d) {
+      return !d.keys().hasAny(['referenceDay','referenceInitials','referenceSerial','publicReference','careAllocationId']);
+    }
+    function thCareNumbered(d) {
+      return d.keys().hasAll(['referenceDay','referenceInitials','referenceSerial','publicReference','careAllocationId']) &&
+        thCareToken(d.careAllocationId) && d.createdAt is timestamp &&
+        thRefFormatValid(d,thRefDay(d.createdAt));
+    }
     function thV8ValidCustomer(uid) {
       let d = request.resource.data;
       return d.keys().hasAll(['uid','careId','name','phone','gender','consentVersion','createdAt','lastLoginAt']) &&
-        d.keys().hasOnly(['uid','careId','name','phone','gender','consentVersion','createdAt','lastLoginAt']) &&
+        d.keys().hasOnly(['uid','careId','name','phone','gender','consentVersion','createdAt','lastLoginAt','referenceDay','referenceInitials','referenceSerial','publicReference','careAllocationId']) &&
+        (thCareLegacy(d) || thCareNumbered(d)) &&
         d.uid == uid && d.careId == 'TH-' + uid &&
         d.name is string && d.name.size() >= 1 && d.name.size() <= 80 &&
         d.phone is string && d.phone.matches('^[+][1-9][0-9]{7,14}$') &&
         d.gender in ['male','female','prefer-not-to-say'] &&
         d.consentVersion == 'customer-v2' && d.lastLoginAt == request.time;
     }
+    function thCareProfileAllocation(uid,d,day) {
+      let counter = getAfter(/databases/$(database)/documents/thaniye_reference_counters/$(day)).data;
+      let receipt = getAfter(/databases/$(database)/documents/thaniye_care_reference_allocations/$(d.careAllocationId)).data;
+      return thCareNumbered(d) && d.referenceDay == day &&
+        counter.count == d.referenceSerial && counter.lastRequestId == d.careAllocationId &&
+        counter.updatedAt == request.time &&
+        receipt.uid == uid && receipt.referenceDay == day &&
+        receipt.referenceSerial == d.referenceSerial && receipt.createdAt == request.time;
+    }
+    function thCareAdminBackfill(uid) {
+      let d = request.resource.data;
+      let old = resource.data;
+      return thV8DeleteAdmin() && !thV8Removed(uid) &&
+        old.uid == uid && old.careId == 'TH-' + uid && old.createdAt is timestamp &&
+        thCareLegacy(old) &&
+        d.diff(old).affectedKeys().hasOnly(['referenceDay','referenceInitials','referenceSerial','publicReference','careAllocationId']) &&
+        thCareProfileAllocation(uid,d,thRefDay(old.createdAt));
+    }
     match /thaniye_customers/{uid} {
       allow get: if thV8Admin() || (thV8Owner(uid) && !thV8Removed(uid));
       allow list: if thV8Admin();
       allow create: if thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
-        request.resource.data.createdAt == request.time;
-      allow update: if thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
+        request.resource.data.createdAt == request.time &&
+        thCareProfileAllocation(uid,request.resource.data,thRefToday());
+      allow update: if (thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
         resource.data.consentVersion == 'customer-v2' &&
-        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt']);
-      allow delete: if thV8DeleteAdmin() && thV8Removed(uid);
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt'])) || thCareAdminBackfill(uid);
+      allow delete: if thV8DeleteAdmin() && thV8Removed(uid) &&
+        (thCareLegacy(resource.data) ||
+          (thCareToken(resource.data.careAllocationId) &&
+            !existsAfter(/databases/$(database)/documents/thaniye_care_reference_allocations/$(resource.data.careAllocationId))));
+    }
+    // A private allocation receipt binds a random counter token to exactly
+    // one customer. The public aggregate counter never reveals that UID.
+    // Receipts can be removed only with the locked customer profile.
+    function thCareReceiptValid(id) {
+      let d = request.resource.data;
+      let customerPath = /databases/$(database)/documents/thaniye_customers/$(d.uid);
+      let profile = getAfter(customerPath).data;
+      let counter = getAfter(/databases/$(database)/documents/thaniye_reference_counters/$(d.referenceDay)).data;
+      return thCareToken(id) &&
+        d.keys().hasAll(['uid','referenceDay','referenceSerial','createdAt']) &&
+        d.keys().hasOnly(['uid','referenceDay','referenceSerial','createdAt']) &&
+        d.uid is string && d.createdAt == request.time &&
+        (thV8Owner(d.uid) || thV8DeleteAdmin()) && !thV8Removed(d.uid) &&
+        profile.uid == d.uid && profile.careAllocationId == id &&
+        thCareNumbered(profile) && profile.referenceDay == d.referenceDay &&
+        profile.referenceSerial == d.referenceSerial &&
+        counter.lastRequestId == id && counter.count == d.referenceSerial && counter.updatedAt == request.time &&
+        (!exists(customerPath) || thCareLegacy(get(customerPath).data));
+    }
+    match /thaniye_care_reference_allocations/{id} {
+      allow get: if thV8DeleteAdmin();
+      allow list, update: if false;
+      allow create: if thCareReceiptValid(id);
+      allow delete: if thV8DeleteAdmin() && thV8Removed(resource.data.uid) &&
+        !existsAfter(/databases/$(database)/documents/thaniye_customers/$(resource.data.uid));
     }
     function thV8ValidService(id) {
       return id in ['mental-wellness','financial-advisory-support','lifestyle-coaching'];
@@ -346,9 +406,9 @@ service cloud.firestore {
         get(/databases/$(database)/documents/thaniye_v3_profiles/$(id)).data.publicationConsent == true &&
         serviceId in get(/databases/$(database)/documents/thaniye_v3_profiles/$(id)).data.serviceIds);
     }
-    // Display-reference allocation. Only the current IST day's aggregate
-    // counter may be read by an active customer. No names, UIDs or initials
-    // are stored in the counter; its request ID is opaque, not authorization.
+    // Shared display-reference allocation for care IDs and request IDs.
+    // The current IST aggregate contains no names, UIDs or initials; its
+    // last-allocation token is opaque and never authorization.
     function thRefPad2(n) {
       return (n < 10 ? '0' : '') + string(n);
     }
@@ -381,7 +441,7 @@ service cloud.firestore {
       return d.keys().hasAll(['count','lastRequestId','updatedAt']) &&
         d.keys().hasOnly(['count','lastRequestId','updatedAt']) &&
         d.count is int && d.count >= 1 && d.count <= 9999 &&
-        d.lastRequestId is string && d.lastRequestId.matches('^[A-Za-z0-9_-]{1,150}$') &&
+        d.lastRequestId is string && (d.lastRequestId.matches('^[A-Za-z0-9_-]{1,150}$') || thCareToken(d.lastRequestId)) &&
         d.updatedAt == request.time;
     }
     function thRefCounterValid(day) {
@@ -418,13 +478,27 @@ service cloud.firestore {
       return thV8DeleteAdmin() && thRefCounterShape(d) && thRefLegacyBackfill(old,next) &&
         next.referenceDay == day && next.referenceSerial == d.count;
     }
+    function thCareCounterValid(day) {
+      let d = request.resource.data;
+      let receiptPath = /databases/$(database)/documents/thaniye_care_reference_allocations/$(d.lastRequestId);
+      let receipt = getAfter(receiptPath).data;
+      return thRefCounterShape(d) && thCareToken(d.lastRequestId) &&
+        !exists(receiptPath) && receipt.referenceDay == day &&
+        receipt.referenceSerial == d.count && receipt.createdAt == request.time &&
+        (thV8Owner(receipt.uid) || thV8DeleteAdmin());
+    }
+    function thSharedCounterValid(day) {
+      return thCareToken(request.resource.data.lastRequestId) ? thCareCounterValid(day) :
+        (thV8DeleteAdmin() ? thRefAdminBackfillCounter(day) : thRefCounterValid(day));
+    }
     match /thaniye_reference_counters/{day} {
-      allow get: if thV8DeleteAdmin() || (thRefActiveCustomer() && day == thRefToday());
+      // A new anonymous customer can read today's opaque aggregate before
+      // registration; historic counts and private receipts stay admin-only.
+      allow get: if thV8DeleteAdmin() ||
+        (request.auth != null && thV8Owner(request.auth.uid) && !thV8Removed(request.auth.uid) && day == thRefToday());
       allow list, delete: if false;
-      allow create: if request.resource.data.count == 1 &&
-        (thV8DeleteAdmin() ? thRefAdminBackfillCounter(day) : thRefCounterValid(day));
-      allow update: if request.resource.data.count == resource.data.count + 1 &&
-        (thV8DeleteAdmin() ? thRefAdminBackfillCounter(day) : thRefCounterValid(day));
+      allow create: if request.resource.data.count == 1 && thSharedCounterValid(day);
+      allow update: if request.resource.data.count == resource.data.count + 1 && thSharedCounterValid(day);
     }
     function thV8ValidRequest(id) {
       let d = request.resource.data;

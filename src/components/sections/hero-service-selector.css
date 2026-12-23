@@ -71,6 +71,12 @@
   object-position: center 42%;
   pointer-events: none;
 }
+.ths-card-video {
+  /* The decoded poster stays underneath; no blank video frame on refresh. */
+  opacity: 0;
+  transition: opacity .26s ease;
+}
+.ths-card-video[data-playing="true"] { opacity: 1; }
 .ths-card-scrim {
   position: absolute;
   inset: 0;
@@ -95,6 +101,7 @@
   justify-content: flex-end;
   align-items: center;
   margin-top: 5px;
+  min-height: 40px; /* Reserve the WhatsApp shortcut while contact loads. */
 }
 .ths-whatsapp-control {
   display: inline-flex;
@@ -337,7 +344,7 @@
 @media (prefers-reduced-motion: reduce) {
   .ths-choice, .ths-choice-arrow, .ths-continue, .ths-whatsapp-control { transition: none; }
   .ths-preview { animation: none; }
-  .ths-card-scrim { transition: none; }
+  .ths-card-scrim, .ths-card-video { transition: none; }
 }
 
 /* Service-specific icon accents; the card and its video remain unchanged. */

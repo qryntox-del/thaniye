@@ -10,6 +10,7 @@ import './customer-records.css';
 import {AdminPhoneHistory} from './AdminPhoneHistory';
 import {deleteCustomerRecords} from './deleteCustomerRecords';
 import {backfillRequestReferences} from './backfillRequestReferences';
+import {backfillCareReferences} from './backfillCareReferences';
 import { requestDisplayReference,PUBLIC_REFERENCE_PATTERN,LEGACY_REFERENCE_PATTERN } from '../customer/requestReference';
 
 const statuses:Record<RequestStatus,string>={awaiting_confirmation:'Awaiting WhatsApp confirmation',received:'Received',resolved:'Resolved',cancelled:'Cancelled'};
@@ -65,25 +66,26 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
     const entered=search.trim();
     const upper=entered.toUpperCase();
     const isPublic=PUBLIC_REFERENCE_PATTERN.test(upper);
-    const id=isPublic?upper:entered;
-    if(customers||busy||saving)return;
-    if(!isPublic&&!LEGACY_REFERENCE_PATTERN.test(id)){setError('Enter the exact request reference from WhatsApp.');return;}
+    const id=isPublic?upper:customers&&entered.startsWith('TH-')?entered.slice(3):entered;
+    if(busy||saving)return;
+    if(!isPublic&&!LEGACY_REFERENCE_PATTERN.test(id)){setError(customers?'Enter the exact Care ID.':'Enter the exact request reference from WhatsApp.');return;}
     const token=++generation.current;
     setBusy(true);setError('');setRows([]);setMore(false);setDrafts({});setStatus('all');cursor.current=null;
     try{
       const admin=await requireAdmin();
       let snap:DocumentSnapshot|undefined;
       if(isPublic){
-        const result=await getDocsFromServer(query(collection(db,REQUESTS),where('publicReference','==',id),limit(2)));
+        const result=await getDocsFromServer(query(collection(db,collectionName),where('publicReference','==',id),limit(2)));
         if(token!==generation.current||auth.currentUser?.uid!==admin)return;
         if(result.size>1){setError('Duplicate reference requires administrator review.');return;}
         snap=result.docs[0];
       }else{
-        snap=await getDocFromServer(doc(db,REQUESTS,id));
+        snap=await getDocFromServer(doc(db,collectionName,id));
       }
       if(token!==generation.current||auth.currentUser?.uid!==admin)return;
-      if(!snap||!snap.exists()){setError('No request found with that reference.');return;}
+      if(!snap||!snap.exists()){setError(customers?'No customer found with that Care ID.':'No request found with that reference.');return;}
       const data=snap.data() as Record<string,unknown>;
+      if(customers){setRows([{id:snap.id,data,customer:parseCustomer(snap.id,data)}]);return;}
       const uid=string(data.uid);
       const customerSnap=uid?await getDocFromServer(doc(db,CUSTOMERS,uid)):null;
       if(token!==generation.current||auth.currentUser?.uid!==admin)return;
@@ -102,13 +104,13 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
     }catch(e){if(token===generation.current)setError(customerError(e));}finally{if(token===generation.current)setSaving(null);}
   }
   async function updateReferences(){
-    if(customers||busy||saving||updatingReferences.current)return;
-    if(!window.confirm('Assign standard reference IDs to all older support requests?\n\nAlready issued references, customer profiles, dates, status and request contents stay unchanged. Older requests receive the next available number for their original India date. Old WhatsApp messages still work in exact reference search. Continue?'))return;
+    if(busy||saving||updatingReferences.current)return;
+    if(!window.confirm(customers?'Assign permanent Care IDs to older customer profiles?\n\nThe code will use each customer’s original registration date and the next available shared serial. Existing formatted IDs, login credentials, profiles and request history remain unchanged. Continue?':'Assign standard reference IDs to all older support requests?\n\nAlready issued references, customer profiles, dates, status and request contents stay unchanged. Older requests receive the next available number for their original India date. Old WhatsApp messages still work in exact reference search. Continue?'))return;
     updatingReferences.current=true;
     const token=++generation.current;
-    setBusy(true);setError('');setNotice('Checking older requests…');setPhoneHistory(null);
+    setBusy(true);setError('');setNotice(customers?'Checking older customer profiles…':'Checking older requests…');setPhoneHistory(null);
     try{
-      const result=await backfillRequestReferences(progress=>{
+      const result=await (customers?backfillCareReferences:backfillRequestReferences)(progress=>{
         if(token===generation.current)setNotice('Updated '+progress.updated+' · already numbered '+progress.existing+' · needs review '+progress.review);
       },()=>token===generation.current);
       if(token!==generation.current)return;
@@ -118,14 +120,14 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
       if(reloadToken!==generation.current)return;
       setNotice('Reference update complete: '+result.updated+' updated, '+result.existing+' already numbered, '+result.review+' need review.');
     }catch(e){
-      if(token===generation.current){setError('Reference update paused. Completed updates are safe to keep. Retry Update old references. '+customerError(e));setBusy(false);}
+      if(token===generation.current){setError('Reference update paused. Completed updates are safe to keep. Retry the update button. '+customerError(e));setBusy(false);}
     }finally{updatingReferences.current=false;}
   }
   async function removeCustomer(row:Row){
     if(!customers||busy||saving||deleting.current)return;
     const uid=row.id;
-    const label=row.customer?.name||('TH-'+uid);
-    const confirmed=window.confirm('Permanently delete '+label+' (TH-'+uid+')?\n\nThis removes this customer profile and all of its website support requests from both dashboards. Other profiles using the same mobile number will not be deleted. Existing WhatsApp messages are not removed. This action cannot be undone.');
+    const label=row.customer?.name||'Customer';
+    const confirmed=window.confirm('Permanently delete '+label+' ('+(row.customer?.careId??'Care ID unavailable')+')?\n\nThis removes this customer profile and all of its website support requests from both dashboards. Other profiles using the same mobile number will not be deleted. Existing WhatsApp messages are not removed. This action cannot be undone.');
     if(!confirmed)return;
     const token=generation.current;
     deleting.current=true;setSaving(uid);setError('');setNotice('');setPhoneHistory(null);
@@ -144,19 +146,19 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
   const serviceLabel=(id:unknown)=>SERVICES_DATA.find(s=>s.id===id)?.title??string(id);
   const consultantLabel=(id:unknown)=>id?profiles.find(p=>p.id===id)?.fullName??string(id):'Thaniye team';
   const filtered=rows.filter(r=>(customers||status==='all'||r.data.status===status)&&
-    [r.id,requestDisplayReference(r.id,r.data),r.customer?.name,r.customer?.phone,r.customer?.careId,serviceLabel(r.data.serviceId),consultantLabel(r.data.consultantId)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+    [r.id,customers?'TH-'+r.id:'',requestDisplayReference(r.id,r.data),r.customer?.name,r.customer?.phone,r.customer?.careId,serviceLabel(r.data.serviceId),consultantLabel(r.data.consultantId)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   return <section className="tf-panel tc-admin-records">
     <div className="tf-top"><div><h2>{customers?'Customer Details':'Customer support requests'}</h2><p>{customers?'Customer profiles and their Care IDs. New mobile numbers are self-reported, not verified.':'Requests are saved before handoff. Mark Received only after the message arrives in the official WhatsApp inbox.'}</p></div><button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void load()}><RefreshCw size={16}/> Refresh</button></div>
     <div className="tf-filter-row"><label><span><Search size={15}/> Search loaded records</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name, mobile, reference or Care ID"/></label>{!customers&&<label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label>}</div>
     {customers&&<button type="button" className="tf-secondary" disabled={!search.trim()||busy||!!saving} onClick={findNumberHistory}><Search size={15}/> Find number history</button>}
     {phoneHistory&&<AdminPhoneHistory key={phoneHistory.phone+':'+(phoneHistory.uid??'')} phone={phoneHistory.phone} initialUid={phoneHistory.uid} onClose={()=>setPhoneHistory(null)}/>}
-    {!customers&&<button type="button" className="tf-secondary" disabled={busy||!!saving||!search.trim()} onClick={()=>void findReference()}><Search size={15}/> Find exact reference</button>}
-    {!customers&&<button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void updateReferences()}>Update old references</button>}
+    {<button type="button" className="tf-secondary" disabled={busy||!!saving||!search.trim()} onClick={()=>void findReference()}><Search size={15}/> {customers?'Find exact Care ID':'Find exact reference'}</button>}
+    {<button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void updateReferences()}>{customers?'Update old Care IDs':'Update old references'}</button>}
     {error&&<p className="tf-message tf-alert" role="alert">{error}</p>}
     {notice&&<p className="tf-message" role="status">{notice}</p>}
     <p className="tc-admin-count" role="status">{busy?'Loading records…':filtered.length+' shown · '+rows.length+' loaded'}</p>
     <div className="tc-admin-table-wrap"><table className="tc-admin-table"><thead><tr><th>Customer / Care ID</th><th>Customer details</th>{customers?<><th>Joined</th><th>Last profile save</th><th>Actions</th></>:<><th>Service / consultant</th><th>Enquiry</th><th>Created / reference</th><th>Status</th></>}</tr></thead><tbody>
-      {filtered.map(row=><tr key={row.id}><td><strong>{row.customer?.name??'Unavailable'}</strong><small>{row.customer?.careId??('TH-'+string(row.data.uid))}</small></td><td>{row.customer?<details className="tc-admin-disclosure">
+      {filtered.map(row=><tr key={row.id}><td><strong>{row.customer?.name??'Unavailable'}</strong><small>{row.customer?.careId??'Care ID unavailable'}</small></td><td>{row.customer?<details className="tc-admin-disclosure">
         <summary>View details</summary>
         <dl>
           <div><dt>Full name</dt><dd>{row.customer.name}</dd></div>
@@ -169,7 +171,7 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
       </details>:<small>Details unavailable</small>}
       {row.customer&&<button type="button" className="tf-secondary tc-admin-history-button" disabled={busy||!!saving} onClick={()=>setPhoneHistory({phone:row.customer!.phone,uid:row.customer!.uid})}>View history</button>}</td>
         {customers?<><td>{dateLabel(row.data.createdAt)}</td><td>{dateLabel(row.data.lastLoginAt)}</td><td><button type="button" className="tf-secondary tc-admin-delete" disabled={busy||!!saving} aria-label={'Delete customer '+(row.customer?.name??row.id)} onClick={()=>void removeCustomer(row)}><Trash2 size={15}/>{saving===row.id?'Deleting…':'Delete'}</button></td></>:<><td><strong>{serviceLabel(row.data.serviceId)}</strong><small>{consultantLabel(row.data.consultantId)}</small></td><td>{string(row.data.requirement)||'—'}</td><td>{dateLabel(row.data.createdAt)}<small>{requestDisplayReference(row.id,row.data)}</small></td>
-          <td><div className="tc-admin-status">{statuses[row.data.status as RequestStatus]??'Unknown'}</div><select aria-label={'Status for '+row.id} value={drafts[row.id]??string(row.data.status)} disabled={!!saving||busy} onChange={e=>setDrafts(old=>({...old,[row.id]:e.target.value as RequestStatus}))}>{Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button type="button" className="tf-secondary" disabled={!drafts[row.id]||drafts[row.id]===row.data.status||!!saving||busy} onClick={()=>void changeStatus(row.id,drafts[row.id])}>{saving===row.id?'Saving…':'Save status'}</button></td></>}
+          <td><div className="tc-admin-status">{statuses[row.data.status as RequestStatus]??'Unknown'}</div><select aria-label={'Status for '+requestDisplayReference(row.id,row.data)} value={drafts[row.id]??string(row.data.status)} disabled={!!saving||busy} onChange={e=>setDrafts(old=>({...old,[row.id]:e.target.value as RequestStatus}))}>{Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button type="button" className="tf-secondary" disabled={!drafts[row.id]||drafts[row.id]===row.data.status||!!saving||busy} onClick={()=>void changeStatus(row.id,drafts[row.id])}>{saving===row.id?'Saving…':'Save status'}</button></td></>}
       </tr>)}
     </tbody></table></div>
     {!busy&&!filtered.length&&!error&&<p className="tc-admin-count">{rows.length?'No matching records.':'No records yet.'}</p>}

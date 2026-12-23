@@ -1,176 +1,41 @@
-import { useEffect, useRef, useState, type FC, type ReactNode } from 'react';
-import {
-  motion,
-  useInView,
-  useReducedMotion,
-  type Variants,
-} from 'framer-motion';
+import type { FC, ReactNode } from 'react';
+import { motion, useReducedMotion } from 'framer-motion';
 
 export const CALM_EASE: [number, number, number, number] = [0.22, 1, 0.36, 1];
 
-/**
- * Ensures animated sections become visible reliably via IntersectionObserver
- * (`amount: 'some'`) AND guarantees visibility via a fallback timer even if
- * scroll triggers fail in constrained environments.
- */
-function useSafeReveal(ref: React.RefObject<HTMLDivElement | null>): boolean {
-  const isInView = useInView(ref, { once: true, amount: 'some' });
-  const [fallbackVisible, setFallbackVisible] = useState(false);
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => {
-      setFallbackVisible(true);
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, []);
-
-  return isInView || fallbackVisible;
-}
-
+// Preserve the layout wrappers and props, but render content immediately.
+// Avoid starting many reveal animations at once during startup.
 interface RevealProps {
   children: ReactNode;
   delay?: number;
   yOffset?: number;
   className?: string;
 }
-
-export const Reveal: FC<RevealProps> = ({
-  children,
-  delay = 0,
-  yOffset = 14,
-  className = '',
-}) => {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const shouldReduceMotion = useReducedMotion();
-  const isVisible = useSafeReveal(ref);
-
-  return (
-    <motion.div
-      ref={ref}
-      initial={shouldReduceMotion ? false : { opacity: 0.01, y: yOffset }}
-      animate={
-        isVisible || shouldReduceMotion
-          ? { opacity: 1, y: 0 }
-          : { opacity: 0.01, y: yOffset }
-      }
-      transition={{
-        duration: shouldReduceMotion ? 0 : 0.55,
-        delay: shouldReduceMotion ? 0 : delay,
-        ease: CALM_EASE,
-      }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
-};
+export const Reveal: FC<RevealProps> = ({ children, className = '' }) =>
+  <div className={className}>{children}</div>;
 
 interface ImageRevealProps {
   children: ReactNode;
   delay?: number;
   className?: string;
 }
-
-export const ImageReveal: FC<ImageRevealProps> = ({
-  children,
-  delay = 0.08,
-  className = '',
-}) => {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const shouldReduceMotion = useReducedMotion();
-  const isVisible = useSafeReveal(ref);
-
-  return (
-    <motion.div
-      ref={ref}
-      initial={
-        shouldReduceMotion ? false : { opacity: 0.01, scale: 1.025, y: 10 }
-      }
-      animate={
-        isVisible || shouldReduceMotion
-          ? { opacity: 1, scale: 1, y: 0 }
-          : { opacity: 0.01, scale: 1.025, y: 10 }
-      }
-      transition={{
-        duration: shouldReduceMotion ? 0 : 0.7,
-        delay: shouldReduceMotion ? 0 : delay,
-        ease: CALM_EASE,
-      }}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
-};
+export const ImageReveal: FC<ImageRevealProps> = ({ children, className = '' }) =>
+  <div className={className}>{children}</div>;
 
 interface StaggerContainerProps {
   children: ReactNode;
   className?: string;
   staggerDelay?: number;
 }
-
-export const StaggerContainer: FC<StaggerContainerProps> = ({
-  children,
-  className = '',
-  staggerDelay = 0.06,
-}) => {
-  const ref = useRef<HTMLDivElement | null>(null);
-  const shouldReduceMotion = useReducedMotion();
-  const isVisible = useSafeReveal(ref);
-
-  const variants: Variants = {
-    hidden: {},
-    visible: {
-      transition: {
-        staggerChildren: shouldReduceMotion ? 0 : staggerDelay,
-      },
-    },
-  };
-
-  return (
-    <motion.div
-      ref={ref}
-      variants={variants}
-      initial={shouldReduceMotion ? 'visible' : 'hidden'}
-      animate={isVisible || shouldReduceMotion ? 'visible' : 'hidden'}
-      className={className}
-    >
-      {children}
-    </motion.div>
-  );
-};
+export const StaggerContainer: FC<StaggerContainerProps> = ({ children, className = '' }) =>
+  <div className={className}>{children}</div>;
 
 interface StaggerItemProps {
   children: ReactNode;
   className?: string;
 }
-
-export const StaggerItem: FC<StaggerItemProps> = ({
-  children,
-  className = '',
-}) => {
-  const shouldReduceMotion = useReducedMotion();
-
-  const variants: Variants = {
-    hidden: shouldReduceMotion
-      ? { opacity: 1, y: 0 }
-      : { opacity: 0.01, y: 14 },
-    visible: {
-      opacity: 1,
-      y: 0,
-      transition: {
-        duration: shouldReduceMotion ? 0 : 0.48,
-        ease: CALM_EASE,
-      },
-    },
-  };
-
-  return (
-    <motion.div variants={variants} className={className}>
-      {children}
-    </motion.div>
-  );
-};
+export const StaggerItem: FC<StaggerItemProps> = ({ children, className = '' }) =>
+  <div className={className}>{children}</div>;
 
 interface BotanicalSprigProps {
   className?: string;

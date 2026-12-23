@@ -1,5 +1,4 @@
-import { useRef, type FC } from 'react';
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
+import type { FC } from 'react';
 import { ArrowUpRight, Check } from 'lucide-react';
 import type { ServiceId, ServiceItem } from '../../types/consultation';
 import guidance from '../../assets/odyssey/human-guidance.webp';
@@ -21,26 +20,15 @@ const illustrations: Partial<Record<ServiceId,{image:string;alt:string;video?:st
 };
 
 function ServiceStory({service,onFindConsultant,focused=false,selectedTopic}:{service:ServiceItem;onFindConsultant:(id:ServiceId)=>void;focused?:boolean;selectedTopic?:string|null}){
-  const ref=useRef<HTMLElement>(null);
-  const reduceMotion=useReducedMotion();
-  const {scrollYProgress}=useScroll({target:ref,offset:['start end','end start']});
-  const imageY=useTransform(scrollYProgress,[0,1],[12,-12]);
   const visual=illustrations[service.id];
   return (
-    <article ref={ref} id={'service-'+service.id} className="service-story" aria-labelledby={'service-heading-'+service.id}>
-      {visual&&<motion.div className={visual.video ? "service-story-art service-story-cinema" : "service-story-art"}
-        initial={reduceMotion?false:{opacity:.94,y:16}}
-        whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.16}}
-        transition={{duration:reduceMotion?0:.65,ease:[.22,1,.36,1]}}>
+    <article id={'service-'+service.id} className="service-story" aria-labelledby={'service-heading-'+service.id}>
+      {visual&&<div className={visual.video ? "service-story-art service-story-cinema" : "service-story-art"}>
         {visual.video && visual.poster
           ? <CinematicServiceVideo src={visual.video} poster={visual.poster} alt={visual.alt}/>
-          : <motion.img src={visual.image} alt={visual.alt} width={1376} height={768} loading="lazy" decoding="async"
-            style={{y:reduceMotion?0:imageY,scale:reduceMotion?1:1.10}}/>}
-      </motion.div>}
-      <motion.div className="service-story-content"
-        initial={reduceMotion?false:{opacity:.96,y:12}}
-        whileInView={{opacity:1,y:0}} viewport={{once:true,amount:.18}}
-        transition={{duration:reduceMotion?0:.55,ease:[.22,1,.36,1]}}>
+          : <img src={visual.image} alt={visual.alt} width={1376} height={768} loading="lazy" decoding="async"/>}
+      </div>}
+      <div className="service-story-content">
         <div className="service-story-main">
           <h3 id={'service-heading-'+service.id}>{service.title}</h3>
           <p className="service-story-summary">{service.summary}</p>
@@ -54,7 +42,7 @@ function ServiceStory({service,onFindConsultant,focused=false,selectedTopic}:{se
           {service.focusAreas.length>3&&<details className="service-story-more"><summary>More areas of support</summary><ul className="service-story-topics">{service.focusAreas.slice(3).map((topic,i)=><li key={i}><Check size={16} aria-hidden="true"/>{topic}</li>)}</ul></details>}
           <p className="service-story-scope">{service.scopeNote}</p>
         </div>
-      </motion.div>
+      </div>
     </article>
   );
 }

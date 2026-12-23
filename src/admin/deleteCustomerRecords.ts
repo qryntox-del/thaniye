@@ -1,8 +1,9 @@
-import { collection, deleteDoc, doc, getDocsFromServer, limit, query, runTransaction, serverTimestamp, where, writeBatch } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer, limit, query, runTransaction, serverTimestamp, where, writeBatch } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { requireAdmin } from './directoryFirestore';
 import { CUSTOMERS, REMOVED_CUSTOMERS, REQUESTS } from '../customer/customerStore';
 import { withDeadline } from '../integrations/publicRequest';
+import { CARE_ALLOCATIONS } from '../customer/careReference';
 
 // This is intentionally not a phone-number lookup. The selected document ID
 // is the sole deletion target, even when several accounts share a number.
@@ -34,7 +35,19 @@ export async function deleteCustomerRecords(uid:string){
     const snapshot=await withDeadline(getDocsFromServer(query(collection(db,REQUESTS),where('uid','==',uid),limit(30))),15000);
     if(snapshot.empty){
       checkAdmin();
-      await withDeadline(deleteDoc(customer),20000);
+      await withDeadline(runTransaction(db,async tx=>{
+        checkAdmin();
+        const existing=await tx.get(customer);
+        if(!existing.exists())return;
+        const allocationId=existing.data().careAllocationId;
+        if(typeof allocationId==='string'){
+          if(!/^CARE:[A-Za-z0-9]{20}$/.test(allocationId))throw new Error('Care reference requires administrator review.');
+          const allocation=doc(db,CARE_ALLOCATIONS,allocationId);
+          const receipt=await tx.get(allocation);
+          if(receipt.exists())tx.delete(allocation);
+        }
+        tx.delete(customer);
+      }),20000);
       return {admin};
     }
     for(let i=0;i<snapshot.docs.length;i+=5){

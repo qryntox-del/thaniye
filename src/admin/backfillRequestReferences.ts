@@ -1,6 +1,7 @@
-import { collection, doc, getDocsFromServer, limit, orderBy, query, runTransaction, serverTimestamp, startAfter, Timestamp, type QueryDocumentSnapshot } from 'firebase/firestore';
+import { collection, doc, getDocsFromServer, limit, orderBy, query, serverTimestamp, startAfter, Timestamp, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { auth, db } from '../lib/firebase';
 import { requireAdmin } from './directoryFirestore';
+import { runReferenceTransaction } from '../customer/referenceTransaction';
 import { CUSTOMERS, REQUESTS } from '../customer/customerStore';
 import { referenceDay, referenceInitials, formatRequestReference, PUBLIC_REFERENCE_PATTERN, REFERENCE_COUNTERS } from '../customer/requestReference';
 
@@ -38,7 +39,7 @@ export async function backfillRequestReferences(
         // Never overwrite partial or corrupted reference data.
         result.review++;
       } else {
-        const outcome = await runTransaction(db, async tx => {
+        const outcome = await runReferenceTransaction(db, async (tx,observe) => {
           if (!check()) return 'stopped' as const;
           const fresh = await tx.get(row.ref);
           if (!fresh.exists()) return 'gone' as const;
@@ -57,6 +58,7 @@ export async function backfillRequestReferences(
           const count = current.exists() ? current.data().count : 0;
           if (typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0)
             throw new Error('Reference counter requires administrator review.');
+          observe(day,count);
           const serial = count + 1;
           const publicReference = formatRequestReference(day, initials, serial);
           if (!check()) return 'stopped' as const;

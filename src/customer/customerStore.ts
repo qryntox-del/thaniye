@@ -1,10 +1,12 @@
 import { getApps, initializeApp } from 'firebase/app';
 import { initializeAuth, browserLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, signInAnonymously, type Auth, type User } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer, runTransaction, serverTimestamp, collection, setDoc, writeBatch } from 'firebase/firestore';
+import { getFirestore, doc, getDocFromServer, serverTimestamp, collection, setDoc, writeBatch } from 'firebase/firestore';
 import { configureAppCheck } from '../lib/firebaseAppCheck';
 import { firebaseConfig } from '../lib/firebaseConfig';
 import type { ServiceId } from '../types/consultation';
 import {remembersDevice,setRememberDevice,clearRememberDevice} from './rememberDevice';
+import {allocateCareReference,displayCareId} from './careReference';
+import {runReferenceTransaction} from './referenceTransaction';
 
 export const CUSTOMERS = 'thaniye_customers';
 export const REQUESTS = 'thaniye_support_requests';
@@ -74,7 +76,7 @@ export function normalizePhone(raw: string) {
 export function parseCustomer(uid: string, data: Record<string, unknown>): CustomerProfile | null {
   if (data.uid !== uid || data.careId !== 'TH-' + uid || typeof data.name !== 'string' ||
     typeof data.phone !== 'string' || typeof data.gender !== 'string' || !Object.hasOwn(genderLabels, data.gender)) return null;
-  return { uid, careId: data.careId, name: data.name, phone: data.phone, gender: data.gender as Gender };
+  return { uid, careId: displayCareId(uid,data), name: data.name, phone: data.phone, gender: data.gender as Gender };
 }
 export async function readCustomer(user: User) {
   if (!user.isAnonymous) throw new Error('A private customer session is required.');
@@ -99,19 +101,25 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
   }
   const user=auth.currentUser??await timed(signingIn!,15000,'Customer session timed out. Check that Anonymous sign-in is enabled in Firebase, then retry.');
   if (!user.isAnonymous) throw new Error('Please sign out and start a new customer session.');
-  const profile: CustomerProfile = { uid: user.uid, name, gender, phone, careId: 'TH-' + user.uid };
   onStage('Saving your details…');
-  await timed(runTransaction(db, async transaction => {
+  const profile = await timed(runReferenceTransaction(db, async (transaction,observe) => {
     const ref = doc(db, CUSTOMERS, user.uid);
     const old = await transaction.get(ref);
-    const data = { ...profile, consentVersion: 'customer-v2', lastLoginAt: serverTimestamp() };
+    if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
     if (old.exists()) {
       const previous=parseCustomer(user.uid,old.data());
       if(!previous||previous.name!==name||previous.phone!==phone||previous.gender!==gender)throw new Error('Sign out to use different personal details.');
       transaction.update(ref,{consentVersion:'customer-v2',lastLoginAt:serverTimestamp()});
+      return previous;
     }
-    else transaction.set(ref, { ...data, createdAt: serverTimestamp() });
-  }),20000,'The database did not confirm the save. Check your connection and V8 Firestore rules, then retry with the same details.');
+    const fields=await allocateCareReference(db,transaction,user.uid,name,new Date(),observe);
+    if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
+    transaction.set(ref,{
+      uid:user.uid, name, gender, phone, careId:'TH-'+user.uid,
+      ...fields, consentVersion:'customer-v2',lastLoginAt:serverTimestamp(),createdAt:serverTimestamp()
+    });
+    return {uid:user.uid,name,gender,phone,careId:fields.publicReference} satisfies CustomerProfile;
+  }),20000,'The database did not confirm the save. Check your connection and Firestore rules, then retry with the same details.');
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
   await chooseCustomerPersistence(auth,remember);
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');

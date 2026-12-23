@@ -2,6 +2,8 @@
 <html lang="en" class="scroll-smooth">
   <head>
     <meta charset="UTF-8" />
+    <!-- Match the actual page before external styles or React have loaded. -->
+    <style>html,body{margin:0;background:#F7F5EE;color:#263326}</style>
     <link rel="stylesheet" href="/thaniye-load-recovery.css" />
     <script src="/thaniye-load-recovery.js"></script>
     <script>
@@ -43,7 +45,7 @@
 <link rel="manifest" href="/thaniye.webmanifest" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 </head>
-  <body class="bg-[#FAF9F4] text-[#1C2A22] antialiased selection:bg-[#556B2F]/20 selection:text-[#234936]">
+  <body class="bg-[#F7F5EE] text-[#1C2A22] antialiased selection:bg-[#556B2F]/20 selection:text-[#234936]">
     <div id="root"></div>
     <div id="tf-admin-boot"><div class="tf-boot-status" role="status"><span class="tf-boot-mark" aria-hidden="true">T</span><strong>THANIYE</strong><p>Preparing admin sign-in…</p></div></div>
     <script type="module" src="/src/main.tsx"></script>

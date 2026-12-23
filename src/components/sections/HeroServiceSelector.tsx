@@ -68,7 +68,7 @@ function ServiceCardMedia({ source, poster, shouldPlay, startDelay }: {
     let active = true;
     const timer = window.setTimeout(() => {
       void startPreview(video, source).catch(error => {
-        if (active && error?.name !== 'AbortError') video.style.opacity = '0';
+        if (active && error?.name !== 'AbortError') video.dataset.playing = 'false';
       });
     }, startDelay);
     return () => {
@@ -83,8 +83,8 @@ function ServiceCardMedia({ source, poster, shouldPlay, startDelay }: {
       <img className="ths-card-poster" src={poster} alt="" decoding="async" />
       <video className="ths-card-video" ref={videoRef}
         data-preview-source={source} poster={poster} muted loop playsInline preload="none"
-        tabIndex={-1} aria-hidden="true" onPlaying={event => {event.currentTarget.style.opacity = '';}}
-        onError={event => {event.currentTarget.style.opacity = '0';}} />
+        tabIndex={-1} aria-hidden="true" onPlaying={event => {event.currentTarget.dataset.playing = 'true';}}
+        onError={event => {event.currentTarget.dataset.playing = 'false';}} />
       <span className="ths-card-scrim" />
     </span>
   );
@@ -124,7 +124,7 @@ export function HeroServiceSelector({ services, onContinue }: HeroServiceSelecto
     const motion = window.matchMedia('(prefers-reduced-motion: reduce)');
     const connection = (navigator as Navigator & { connection?: NetworkPreference }).connection;
     const updatePreferences = () => {
-      const allow = !motion.matches && !connection?.saveData;
+      const allow = !motion.matches && !connection?.saveData && !/^(slow-2g|2g)$/.test(connection?.effectiveType ?? '');
       setAllowAutomaticMotion(allow);
     };
     const updateVisibility = () => setPageVisible(!document.hidden);
@@ -180,7 +180,7 @@ export function HeroServiceSelector({ services, onContinue }: HeroServiceSelecto
                 if (expanded) closePreview();
                 else setActiveId(id);
               }}>
-              <ServiceCardMedia source={video} poster={poster} shouldPlay={shouldPlay && available} startDelay={200 + index * 550} />
+              <ServiceCardMedia source={video} poster={poster} shouldPlay={shouldPlay && available} startDelay={500 + index * 650} />
               <span className="ths-choice-icon" data-service={id}>
                 <Icon size={id === 'lifestyle-coaching' ? 23 : 26} strokeWidth={id === 'financial-advisory-support' ? 2 : 1.8} aria-hidden="true" />
               </span>
