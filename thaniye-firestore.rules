@@ -542,7 +542,7 @@ service cloud.firestore {
       allow list: if false;
       allow create: if thRequestGuardValid(uid);
       allow update: if thRequestGuardValid(uid) && resource.data.lastRequestAt is timestamp &&
-        request.time >= resource.data.lastRequestAt + duration.value(30, 's');
+        request.time >= resource.data.lastRequestAt + duration.value(10, 's');
       allow delete: if thV8DeleteAdmin() && thV8Removed(uid) &&
         !existsAfter(/databases/$(database)/documents/thaniye_customers/$(uid));
     }

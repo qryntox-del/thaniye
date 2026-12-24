@@ -1,8 +1,32 @@
-import { doc, collection, serverTimestamp } from 'firebase/firestore';
+import { doc, collection, serverTimestamp, getDocFromServer, onSnapshot, Timestamp } from 'firebase/firestore';
 import { customerServices, isCustomerIdentity, REQUESTS, type CustomerProfile } from './customerStore';
 import { referenceDay,referenceInitials,formatRequestReference,REFERENCE_COUNTERS } from './requestReference';
 import type { ServiceId } from '../types/consultation';
 import { runReferenceTransaction } from './referenceTransaction';
+import { guardCooldownUntil, SupportRequestCooldownError } from './requestCooldown';
+import { withDeadline } from '../integrations/publicRequest';
+
+const GUARDS = 'thaniye_request_guards';
+function untilFromTimestamp(value: unknown): number {
+  return value instanceof Timestamp ? guardCooldownUntil(value.toMillis()) : 0;
+}
+
+// Only subscribe to this authenticated customer's own guard; no browser storage.
+// Ignore cached/optimistic writes: a countdown is a UI hint, not authorization.
+export function watchSupportRequestCooldown(uid:string, onUpdate:(until:number)=>void):()=>void {
+  let closed=false;
+  let unsubscribe:(()=>void)|undefined;
+  void customerServices().then(({auth,db})=>{
+    if(closed||auth.currentUser?.uid!==uid||!isCustomerIdentity(auth.currentUser))return;
+    unsubscribe=onSnapshot(doc(db,GUARDS,uid),{includeMetadataChanges:true},snapshot=>{
+      if(closed||auth.currentUser?.uid!==uid||!isCustomerIdentity(auth.currentUser))return;
+      if(snapshot.metadata.fromCache||snapshot.metadata.hasPendingWrites)return;
+      onUpdate(untilFromTimestamp(snapshot.data()?.lastRequestAt));
+    },()=>{/* Server still enforces cooldown. Continue normal error handling. */});
+  }).catch(()=>{/* A hint failure must not block the support form. */});
+  return ()=>{closed=true;unsubscribe?.();};
+}
+
 
 // One transaction allocates the next counter AND creates the private request.
 // Firestore retries a concurrent counter change, so serials cannot collide.
@@ -16,7 +40,7 @@ export async function createReferencedSupportRequest(profile:CustomerProfile,ser
   };
   checkIdentity();
   const requestRef=doc(collection(db,REQUESTS));
-  const guardRef=doc(db,'thaniye_request_guards',profile.uid);
+  const guardRef=doc(db,GUARDS,profile.uid);
   const initials=referenceInitials(profile.name);
   try { return await runReferenceTransaction(db,async (tx,observe)=>{
     checkIdentity();
@@ -41,7 +65,17 @@ export async function createReferencedSupportRequest(profile:CustomerProfile,ser
     return publicReference;
   }); } catch (error) {
     if ((error as {code?:string})?.code === 'permission-denied') {
-      throw new Error('Support request could not be saved. If you recently submitted, wait 30 seconds and retry. If the problem continues, refresh or contact Thaniye.');
+      // A recent confirmed guard supports a countdown; unrelated denied writes
+      // must still produce a genuine error rather than a misleading timer.
+      let until=0;
+      try {
+        checkIdentity();
+        const guard=await withDeadline(getDocFromServer(guardRef),4000);
+        checkIdentity();
+        until=untilFromTimestamp(guard.data()?.lastRequestAt);
+      } catch {/* Do not guess a cooldown from an unreadable guard. */}
+      if(until>Date.now())throw new SupportRequestCooldownError(until);
+      throw new Error('Support request could not be saved. Please try again or contact Thaniye.');
     }
     throw error;
   }
