@@ -14,7 +14,10 @@ import type { ServiceId } from '../types/consultation';
 
 export async function requireAdmin() {
   const user = auth.currentUser;
-  if (!user) throw new Error('Please sign in again.');
+  if (!user || user.isAnonymous) throw new Error('Please sign in with your administrator account.');
+  const token = await user.getIdTokenResult();
+  if (!['password','google.com'].includes(token.signInProvider ?? '') || auth.currentUser?.uid !== user.uid)
+    throw new Error('Please sign in with your administrator account.');
   const role = await getDocFromServer(doc(db, 'admins', user.uid));
   if (!role.exists() || role.data().active !== true || auth.currentUser?.uid !== user.uid)
     throw new Error('This account is not an active administrator.');

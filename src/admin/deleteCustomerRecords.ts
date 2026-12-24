@@ -17,6 +17,7 @@ export async function deleteCustomerRecords(uid:string){
   };
   const customer=doc(db,CUSTOMERS,uid);
   const removed=doc(db,REMOVED_CUSTOMERS,uid);
+  const guard=doc(db,'thaniye_request_guards',uid);
   // First lock the old UID on the server. The UID-only marker prevents both
   // new requests and recreation by remembered anonymous credentials.
   await withDeadline(runTransaction(db,async tx=>{
@@ -38,7 +39,8 @@ export async function deleteCustomerRecords(uid:string){
       await withDeadline(runTransaction(db,async tx=>{
         checkAdmin();
         const existing=await tx.get(customer);
-        if(!existing.exists())return;
+        const guardSnapshot=await tx.get(guard);
+        if(!existing.exists()){if(guardSnapshot.exists())tx.delete(guard);return;}
         const allocationId=existing.data().careAllocationId;
         if(typeof allocationId==='string'){
           if(!/^CARE:[A-Za-z0-9]{20}$/.test(allocationId))throw new Error('Care reference requires administrator review.');
@@ -46,6 +48,7 @@ export async function deleteCustomerRecords(uid:string){
           const receipt=await tx.get(allocation);
           if(receipt.exists())tx.delete(allocation);
         }
+        if(guardSnapshot.exists())tx.delete(guard);
         tx.delete(customer);
       }),20000);
       return {admin};

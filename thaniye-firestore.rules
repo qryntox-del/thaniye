@@ -3,6 +3,7 @@ service cloud.firestore {
   match /databases/{database}/documents {
     function isAdmin() {
       return request.auth != null &&
+        request.auth.token.firebase.sign_in_provider in ['password', 'google.com'] &&
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
     }
@@ -289,11 +290,7 @@ service cloud.firestore {
     }
 
     // Private customer records: legacy anonymous UID or verified email/password UID.
-    function thV8Admin() {
-      return request.auth != null &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
-        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
-    }
+    function thV8Admin() { return isAdmin(); }
     function thV8VerifiedEmail() {
       return request.auth != null &&
         request.auth.token.firebase.sign_in_provider in ['password', 'google.com'] &&
@@ -522,6 +519,32 @@ service cloud.firestore {
       allow list, delete: if false;
       allow create: if request.resource.data.count == 1 && thSharedCounterValid(day);
       allow update: if request.resource.data.count == resource.data.count + 1 && thSharedCounterValid(day);
+    }
+    // Request guard: server-clock cooldown, bound to one new request in the
+    // same atomic commit. This cannot be reset or deleted by a customer.
+    function thRequestGuardMatches(uid, id) {
+      let g = getAfter(/databases/$(database)/documents/thaniye_request_guards/$(uid)).data;
+      return g.requestId == id && g.lastRequestAt == request.time;
+    }
+    function thRequestGuardValid(uid) {
+      let g = request.resource.data;
+      let target = /databases/$(database)/documents/thaniye_support_requests/$(g.requestId);
+      let next = getAfter(target).data;
+      return thV8Owner(uid) && !thV8Removed(uid) &&
+        g.keys().hasAll(['requestId','lastRequestAt']) &&
+        g.keys().hasOnly(['requestId','lastRequestAt']) &&
+        g.requestId is string && g.requestId.matches('^[A-Za-z0-9_-]{1,150}$') &&
+        g.lastRequestAt == request.time && !exists(target) &&
+        next.uid == uid && next.createdAt == request.time && next.consentVersion == 'support-v3';
+    }
+    match /thaniye_request_guards/{uid} {
+      allow get: if thV8Admin() || (thV8Owner(uid) && !thV8Removed(uid));
+      allow list: if false;
+      allow create: if thRequestGuardValid(uid);
+      allow update: if thRequestGuardValid(uid) && resource.data.lastRequestAt is timestamp &&
+        request.time >= resource.data.lastRequestAt + duration.value(30, 's');
+      allow delete: if thV8DeleteAdmin() && thV8Removed(uid) &&
+        !existsAfter(/databases/$(database)/documents/thaniye_customers/$(uid));
     }
     function thV8ValidRequest(id) {
       let d = request.resource.data;

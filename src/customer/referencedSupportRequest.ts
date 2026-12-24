@@ -16,8 +16,9 @@ export async function createReferencedSupportRequest(profile:CustomerProfile,ser
   };
   checkIdentity();
   const requestRef=doc(collection(db,REQUESTS));
+  const guardRef=doc(db,'thaniye_request_guards',profile.uid);
   const initials=referenceInitials(profile.name);
-  return runReferenceTransaction(db,async (tx,observe)=>{
+  try { return await runReferenceTransaction(db,async (tx,observe)=>{
     checkIdentity();
     const day=referenceDay();
     const counterRef=doc(db,REFERENCE_COUNTERS,day);
@@ -36,13 +37,12 @@ export async function createReferencedSupportRequest(profile:CustomerProfile,ser
       createdAt:serverTimestamp(),updatedAt:serverTimestamp(),
       referenceDay:day,referenceInitials:initials,referenceSerial:serial,publicReference,
     });
-    // Preserve the existing optional request-guard behavior. This patch does
-    // not enable a guard or weaken existing guard rules.
-    if(import.meta.env.VITE_FIREBASE_REQUEST_GUARD==='true'){
-      tx.set(doc(db,'thaniye_request_guards',profile.uid),{
-        requestId:requestRef.id,lastRequestAt:serverTimestamp(),
-      });
-    }
+    tx.set(guardRef,{requestId:requestRef.id,lastRequestAt:serverTimestamp()});
     return publicReference;
-  });
+  }); } catch (error) {
+    if ((error as {code?:string})?.code === 'permission-denied') {
+      throw new Error('Support request could not be saved. If you recently submitted, wait 30 seconds and retry. If the problem continues, refresh or contact Thaniye.');
+    }
+    throw error;
+  }
 }

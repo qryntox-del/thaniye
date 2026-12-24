@@ -1,12 +1,12 @@
 import { getApps, initializeApp } from 'firebase/app';
-import { initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, type Auth, type User } from 'firebase/auth';
-import { getFirestore, doc, getDocFromServer, serverTimestamp, collection, setDoc, writeBatch, updateDoc } from 'firebase/firestore';
+import { initializeAuth, browserLocalPersistence, indexedDBLocalPersistence, browserSessionPersistence, inMemoryPersistence, setPersistence, browserPopupRedirectResolver, type Auth, type User } from 'firebase/auth';
+import { getFirestore, doc, getDocFromServer, serverTimestamp, updateDoc } from 'firebase/firestore';
 import { configureAppCheck } from '../lib/firebaseAppCheck';
 import { firebaseConfig } from '../lib/firebaseConfig';
-import type { ServiceId } from '../types/consultation';
 import {customerPersistenceOrder,storageUsable,setRememberDevice,setSessionOnlyDevice,markReturningDevice} from './rememberDevice';
 import {allocateCareReference,displayCareId} from './careReference';
 import {runReferenceTransaction} from './referenceTransaction';
+import {readGoogleRedirect,googleRedirectEnabled} from './googleRedirect';
 import {indexedStorageUsable,isDurable,selectSessionMode,type SessionMode} from './sessionPersistence';
 
 export const CUSTOMERS = 'thaniye_customers';
@@ -34,7 +34,7 @@ async function connect() {
   // Restore Firebase-managed local credentials even if the optional preference
   // marker was lost. Explicit shared-device selection is still session-only.
   const persistence=customerPersistenceOrder(browserLocalPersistence,indexedDBLocalPersistence,browserSessionPersistence,inMemoryPersistence);
-  const auth = initializeAuth(app, { persistence });
+  const auth = initializeAuth(app, { persistence, ...(googleRedirectEnabled(firebaseConfig.authDomain) && readGoogleRedirect() ? {popupRedirectResolver:browserPopupRedirectResolver} : {}) });
   return { auth, db: getFirestore(app) };
 }
 export function customerServices() {
@@ -157,29 +157,6 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
   rememberVerifiedProfile(mode);
   return {user,profile,sessionMode:mode};
-}
-export async function createSupportRequest(profile: CustomerProfile, serviceId: ServiceId, consultantId: string | null, requirement: string, requestId?: string) {
-  const { db, auth } = await customerServices();
-  if (auth.currentUser?.uid !== profile.uid || !isCustomerIdentity(auth.currentUser)) throw new Error('Please log in again.');
-  const ref = requestId ? doc(db, REQUESTS, requestId) : doc(collection(db, REQUESTS));
-  const data = { uid: profile.uid, serviceId, consultantId, requirement: requirement.trim(),
-    status: 'awaiting_confirmation', consentVersion: 'support-v3', createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
-  // Enable ONLY after compatibility rules have passed staging tests.
-  if (import.meta.env.VITE_FIREBASE_REQUEST_GUARD === 'true') {
-    const batch = writeBatch(db);
-    batch.set(ref, data);
-    batch.set(doc(db, 'thaniye_request_guards', profile.uid), { requestId: ref.id, lastRequestAt: serverTimestamp() });
-    try { await batch.commit(); }
-    catch (error) {
-      if ((error as {code?: string})?.code === 'permission-denied') {
-        throw new Error('Request could not be saved. If you recently submitted, wait 30 seconds and retry; contact Thaniye if this persists.');
-      }
-      throw error;
-    }
-  } else {
-    await setDoc(ref, data);
-  }
-  return ref.id;
 }
 export function customerError(error: unknown) {
   if(error instanceof Error && /failed to fetch dynamically imported module|error loading dynamically imported module|importing a module script failed|failed to load module script|unable to preload css/i.test(error.message)){

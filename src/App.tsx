@@ -103,6 +103,16 @@ export function App() {
   const [profileServiceId,setProfileServiceId] = useState<ServiceId|null>(null);
   const [request,setRequest] = useState<Extract<Intent,{kind:'request'}>|null>(null);
   const [thankYou,setThankYou]=useState<{uid:string;reference:string}|null>(null);
+  const handledGoogleReturn=useRef(false);
+  useEffect(()=>{
+    if(!customer.ready||!customer.redirectReturned||handledGoogleReturn.current)return;
+    handledGoogleReturn.current=true;
+    setInitialLoginShown(true);
+    setPending({kind:'dashboard'});
+    setLoginOpen(true);
+    setAccountMode(false);
+  },[customer.ready,customer.redirectReturned]);
+
   useEffect(()=>{
     if (['/','/services','/consultants'].includes(path) && !initialLoginShown && customer.ready && !customer.error && new URLSearchParams(location.search).get('thaniye-admin') !== '1') {
       setInitialLoginShown(true);
@@ -272,6 +282,7 @@ export function App() {
     }
   },[customer.ready,customer.profile,pending,loginOpen,accountMode]);
   const closeLogin=()=>{
+    customer.clearRedirectNotice();
     if(pending?.kind==='request'){
       setSupportServiceId(pending.listServiceId);
       if(pending.returnTo==='profile'&&pending.consultantId&&consultants.some(c=>c.id===pending.consultantId&&c.isActive)){
@@ -392,7 +403,7 @@ export function App() {
         <InstallThaniye />
         {pending && !customer.ready && !loginOpen && <CustomerDialog title="Checking your session" description="Restoring your Thaniye account…" onClose={closeLogin}><p className="tc-note" role="status">Please wait a moment.</p></CustomerDialog>}
         {loginOpen && <CustomerLoginModal profile={customer.profile} user={customer.user} dashboard={accountMode}
-          sessionKind={customer.kind} sessionReady={customer.ready} sessionError={customer.error} beginOperation={customer.beginOperation} onRetrySession={customer.retry} onClose={closeLogin}
+          sessionKind={customer.kind} sessionReady={customer.ready} sessionError={customer.error} initialNotice={customer.redirectNotice} beginOperation={customer.beginOperation} onRetrySession={customer.retry} onClose={closeLogin}
           onComplete={async(user,profile)=>{await customer.accept(user,profile);if(profile&&!pending){setAccountMode(true);setLoginOpen(true);}}}
           onLogout={async()=>{await customer.logout();clearWhatsAppHandoff();setThankYou(null);setSupportOpen(false);setRequest(null);setActiveProfileId(null);setPending(null);setAccountMode(false);setLoginOpen(false);}}/>}
         {request && customer.ready && customer.profile && !loginOpen &&

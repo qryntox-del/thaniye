@@ -1,7 +1,9 @@
-import {createUserWithEmailAndPassword,signInWithEmailAndPassword,EmailAuthProvider,linkWithCredential,sendEmailVerification,sendPasswordResetEmail,signOut,GoogleAuthProvider,signInWithPopup,linkWithPopup,signInWithCredential,browserPopupRedirectResolver,type User} from 'firebase/auth';
+import {createUserWithEmailAndPassword,signInWithEmailAndPassword,EmailAuthProvider,linkWithCredential,sendEmailVerification,sendPasswordResetEmail,signOut,GoogleAuthProvider,signInWithPopup,linkWithPopup,signInWithRedirect,getRedirectResult,signInWithCredential,browserPopupRedirectResolver,type User,type UserCredential} from 'firebase/auth';
 import {doc,getDocFromServer} from 'firebase/firestore';
 import {customerServices,chooseCustomerPersistence,rememberVerifiedProfile,isEmailCustomer,readCustomer} from './customerStore';
-import {isDurable} from './sessionPersistence';
+import {isDurable,type SessionMode} from './sessionPersistence';
+import {setRememberDevice,setSessionOnlyDevice} from './rememberDevice';
+import {googleRedirectEnabled,preferMobileGoogleRedirect,markGoogleRedirect,readGoogleRedirect,clearGoogleRedirect,redirectMode,type RedirectMode} from './googleRedirect';
 
 export function validEmail(raw:string):string {
   const email=raw.trim();
@@ -98,8 +100,9 @@ export async function startOrResumeEmailAccount(email:string,password:string,rem
     }
   }
 }
-// Google is handled by Firebase's actual OAuth popup. No Google password,
-// OAuth credential or personal profile is collected by custom browser storage.
+// Firebase always handles the Google credentials. Mobile uses a full-page
+// redirect only when the helper is served on the app's own HTTPS origin.
+// Legacy linking remains popup-only so an existing UID cannot be replaced.
 export async function loginGoogleAccount(remember:boolean,expectedLegacyUid:string|null){
   const {auth}=await authReady();
   const previous=auth.currentUser;
@@ -110,10 +113,35 @@ export async function loginGoogleAccount(remember:boolean,expectedLegacyUid:stri
   if(auth.currentUser?.uid!==previous?.uid)throw new Error('Session changed.');
   const provider=new GoogleAuthProvider();
   provider.setCustomParameters({prompt:'select_account'});
-  // Never fall back from a failed legacy link to sign-in with another UID.
-  let result=expectedLegacyUid
-    ? await linkWithPopup(previous!,provider,browserPopupRedirectResolver)
-    : await signInWithPopup(auth,provider,browserPopupRedirectResolver);
+  const redirectAllowed=!expectedLegacyUid&&googleRedirectEnabled(auth.app.options.authDomain)&&redirectMode(mode);
+  async function redirect(chosen:RedirectMode){
+    if(!markGoogleRedirect(chosen))throw new Error('Google sign-in needs your regular browser or email sign-in.');
+    // Set only the persistence preference before navigation, not an authenticated
+    // marker. Shared-device selection must remain session-only on return.
+    if(isDurable(chosen))setRememberDevice();else setSessionOnlyDevice();
+    try{return await signInWithRedirect(auth,provider,browserPopupRedirectResolver);}
+    catch(error){clearGoogleRedirect();throw error;}
+  }
+  if(redirectAllowed&&preferMobileGoogleRedirect()){
+    // If sessionStorage is blocked, preserve the existing popup/email path.
+    if(markGoogleRedirect(mode)){clearGoogleRedirect();return await redirect(mode);}
+  }
+  let result:UserCredential;
+  try{
+    result=expectedLegacyUid
+      ? await linkWithPopup(previous!,provider,browserPopupRedirectResolver)
+      : await signInWithPopup(auth,provider,browserPopupRedirectResolver);
+  }catch(error){
+    // Deliberate cancellation is not retried. Never redirect a legacy link.
+    if(redirectAllowed&&(error as {code?: string})?.code==='auth/popup-blocked'&&markGoogleRedirect(mode)){
+      clearGoogleRedirect();return await redirect(mode);
+    }
+    throw error;
+  }
+  return acceptGoogleResult(result,expectedLegacyUid,mode);
+}
+async function acceptGoogleResult(result:UserCredential,expectedLegacyUid:string|null,mode:SessionMode|null){
+  const {auth}=await authReady();
   const uid=result.user.uid;
   if(auth.currentUser?.uid!==uid||(expectedLegacyUid&&uid!==expectedLegacyUid))throw new Error('Session changed.');
   try{
@@ -138,6 +166,28 @@ export async function loginGoogleAccount(remember:boolean,expectedLegacyUid:stri
   }
   rememberVerifiedProfile(mode);
   return {user:result.user,durable:isDurable(mode)};
+}
+
+// A singleton per page shares the result across React Strict Mode/remounts.
+// The marker is only a UX hint, not authorization; Firebase must supply a
+// successful credential and the same existing verification/role checks run.
+let redirectCompletion:Promise<{returned:boolean;error?:unknown}>|undefined;
+export function finishPendingGoogleRedirect(){
+  if(redirectCompletion)return redirectCompletion;
+  const mode=readGoogleRedirect();
+  if(!mode)return Promise.resolve({returned:false} as {returned:boolean;error?:unknown});
+  redirectCompletion=(async()=>{
+    try{
+      const {auth}=await authReady();
+      if(!googleRedirectEnabled(auth.app.options.authDomain))throw new Error('Google sign-in needs your regular browser or email sign-in.');
+      const result=await getRedirectResult(auth,browserPopupRedirectResolver);
+      if(!result)throw new Error('Google sign-in did not finish. Please try again.');
+      await acceptGoogleResult(result,null,mode);
+      return {returned:true};
+    }catch(error){return {returned:true,error};}
+    finally{clearGoogleRedirect();}
+  })();
+  return redirectCompletion;
 }
 
 export async function sendCustomerVerification(uid:string){

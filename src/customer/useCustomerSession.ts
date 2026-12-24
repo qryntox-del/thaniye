@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { onIdTokenChanged, signOut, type User } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
 import { customerServices, readCustomer, isCustomerIdentity, isEmailCustomer, REMOVED_CUSTOMERS, type CustomerProfile } from './customerStore';
-import { assertCustomerAccount } from './customerAuth';
+import { assertCustomerAccount,finishPendingGoogleRedirect } from './customerAuth';
 import {clearRememberDevice} from './rememberDevice';
 import {publicCustomerError} from './customerPresentation';
 
@@ -15,6 +15,7 @@ const signedOut:Session={ready:true,user:null,profile:null,error:'',kind:'none'}
 export function useCustomerSession() {
   const [state, setState] = useState<Session>({ready:false,user:null,profile:null,error:'',kind:'none'});
   const [retryEpoch,setRetryEpoch]=useState(0);
+  const [redirectReturn,setRedirectReturn]=useState({returned:false,notice:''});
   const readEpoch=useRef(0);
   const operation=useRef<Operation|null>(null);
   const reconcile=useRef<(accepted?:Session)=>void>(()=>{});
@@ -44,8 +45,12 @@ export function useCustomerSession() {
       });
     },10000);
     const stopWatchdog=()=>{window.clearTimeout(watchdog);watchdog=undefined;};
-    void customerServices().then(({auth,db}) => {
+    void customerServices().then(async ({auth,db}) => {
+      // Do not present the restored SDK user before redirect verification and
+      // role validation have run. Only a pending redirect does extra work.
+      const redirect=await finishPendingGoogleRedirect();
       if (!alive) return;
+      if(redirect.returned)setRedirectReturn({returned:true,notice:redirect.error?publicCustomerError(redirect.error):''});
       let authReady=false;
       function sync(accepted?:Session) {
         if(!alive||!authReady||operation.current)return;
@@ -105,7 +110,7 @@ export function useCustomerSession() {
     });
     return ()=>{alive=false;++readEpoch.current;stopWatchdog();unsubscribe?.();unwatchRemoval?.();reconcile.current=()=>{};};
   },[retryEpoch]);
-  return {...state,beginOperation,
+  return {...state,beginOperation,redirectReturned:redirectReturn.returned,redirectNotice:redirectReturn.notice,clearRedirectNotice:()=>setRedirectReturn(old=>({...old,notice:''})),
     retry:()=>{setState({ready:false,user:null,profile:null,error:'',kind:'none'});setRetryEpoch(n=>n+1);},
     accept:async(user:User,profile:CustomerProfile|null)=>{
       const {auth}=await customerServices();

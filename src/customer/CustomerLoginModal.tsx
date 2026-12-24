@@ -9,7 +9,7 @@ import {startOrResumeEmailAccount,loginEmailAccount,loginGoogleAccount,requestPa
 import {remembersDevice,sessionOnlyDevice} from './rememberDevice';
 import {publicCustomerError} from './customerPresentation';
 
-type Props={profile:CustomerProfile|null;user:User|null;dashboard:boolean;sessionKind:CustomerSessionKind;sessionReady:boolean;sessionError?:string;beginOperation:()=>()=>void;onRetrySession:()=>void;onClose:()=>void;onComplete:(user:User,profile:CustomerProfile|null)=>Promise<void>;onLogout:()=>Promise<void>};
+type Props={profile:CustomerProfile|null;user:User|null;dashboard:boolean;sessionKind:CustomerSessionKind;sessionReady:boolean;sessionError?:string;initialNotice?:string;beginOperation:()=>()=>void;onRetrySession:()=>void;onClose:()=>void;onComplete:(user:User,profile:CustomerProfile|null)=>Promise<void>;onLogout:()=>Promise<void>};
 type Mode='choice'|'email'|'login'|'create'|'forgot'|'upgrade-choice'|'upgrade';
 type Details={name:string;phone:string;gender:Gender;remember:boolean};
 type Draft={uid:string;details:Details};
@@ -21,11 +21,11 @@ function GoogleMark(){
     <path fill="#EA4335" d="M24 12c3 0 5.68 1.02 7.8 3.05l5.85-5.85A19.2 19.2 0 0 0 24 4 20 20 0 0 0 5.74 15.12l6.82 5.29C14.17 15.59 18.68 12 24 12z"/>
   </svg>;
 }
-export function CustomerLoginModal({profile,user,dashboard,sessionKind,sessionReady,sessionError,beginOperation,onRetrySession,onClose,onComplete,onLogout}:Props){
+export function CustomerLoginModal({profile,user,dashboard,sessionKind,sessionReady,sessionError,initialNotice,beginOperation,onRetrySession,onClose,onComplete,onLogout}:Props){
   const [mode,setMode]=useState<Mode>('choice');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [notice,setNotice]=useState('');
+  const [notice,setNotice]=useState(initialNotice??'');
   const [stage,setStage]=useState('Please wait…');
   const [remember,setRemember]=useState(()=>!sessionOnlyDevice());
   const [remembered,setRemembered]=useState(()=>remembersDevice());

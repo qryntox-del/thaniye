@@ -51,6 +51,9 @@ const CODE_NOTICES:Readonly<Record<string,string>>=Object.freeze({
   'resource-exhausted':'The service is busy right now. Please try again shortly.',
 });
 const MESSAGE_NOTICES:Readonly<Record<string,string>>=Object.freeze({
+  'Support request could not be saved. If you recently submitted, wait 30 seconds and retry. If the problem continues, refresh or contact Thaniye.':'Your request could not be saved. If you recently submitted, wait 30 seconds and try again. If this continues, refresh the website or contact the Thaniye care team.',
+  'Google sign-in did not finish. Please try again.':'Google sign-in did not finish. Try again, or use Continue with email.',
+  'Google sign-in needs your regular browser or email sign-in.':'Open Thaniye in regular Chrome or Safari, or use Continue with email.',
   'Google sign-in could not open.':'Google sign-in could not open. Try your regular Chrome or Safari browser, or continue with email.',
   'Google could not confirm a verified email.':'Choose a Google account with a verified email address, or continue with email.',
   'Sign in again using the linked Google account.':'Your account was linked. Sign in again with that same Google account to open your saved profile.',
