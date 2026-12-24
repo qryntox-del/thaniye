@@ -76,11 +76,14 @@ export async function keepCustomerSignedIn(uid:string):Promise<boolean>{
   return isDurable(mode);
 }
 // Legacy anonymous users can still see their own records and link an email.
+export function isEmailCustomer(user:User|null|undefined):boolean {
+  return !!user&&!user.isAnonymous&&user.providerData.some(p=>p.providerId==='password'||p.providerId==='google.com');
+}
 export function isPasswordCustomer(user:User|null|undefined):boolean {
   return !!user&&!user.isAnonymous&&user.providerData.some(p=>p.providerId==='password');
 }
 export function isCustomerIdentity(user:User|null|undefined):boolean {
-  return !!user&&(user.isAnonymous||(isPasswordCustomer(user)&&user.emailVerified&&!!user.email));
+  return !!user&&(user.isAnonymous||(isEmailCustomer(user)&&user.emailVerified&&!!user.email));
 }
 export function normalizePhone(raw: string) {
   const value = raw.trim().replace(/[\s()-]/g, '');
@@ -119,7 +122,7 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
   const {auth,db}=await timed(customerServices(),10000,'Could not connect to Firebase. Check your internet connection and configuration, then retry.');
   await timed(auth.authStateReady(),10000,'The authentication service did not respond. Check the connection and retry.');
   const user=auth.currentUser;
-  if(!user||!isPasswordCustomer(user)||!user.emailVerified||!user.email)throw new Error('Verify your email before completing your profile.');
+  if(!user||!isEmailCustomer(user)||!user.emailVerified||!user.email)throw new Error('Verify your email before completing your profile.');
   await user.getIdToken(true);
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed.');
   const verifiedEmail=user.email;
@@ -145,7 +148,12 @@ export async function saveCustomer(nameInput: string, phoneInput: string, gender
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
   // Existing credentials must not be replaced or downgraded merely because
   // an optional durable store is temporarily unavailable.
-  const mode=await chooseCustomerPersistence(auth,remember,!remember);
+  // The transaction is already committed. Optional device storage must
+  // never block opening a successfully saved dashboard. Retain the current
+  // authenticated session if storage becomes unavailable.
+  let mode:SessionMode|null=null;
+  try{mode=await chooseCustomerPersistence(auth,remember,!remember);}
+  catch(error){if(auth.currentUser?.uid!==user.uid)throw error;}
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed. Please try again.');
   rememberVerifiedProfile(mode);
   return {user,profile,sessionMode:mode};

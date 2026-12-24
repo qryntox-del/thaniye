@@ -5,3 +5,10 @@
 .tc-admin-phone-history h3{margin:0;color:#263326;font-size:17px}.tc-admin-history-account{display:grid;gap:7px;border:1px solid #e0e6dc;padding:14px;border-radius:10px;overflow-wrap:anywhere}.tc-admin-history-account small{color:#687463}.tc-admin-history-account>.tf-secondary{justify-self:start}.tc-admin-history-button{margin-top:10px}
 
 .tc-admin-table td .tc-admin-delete{color:#a12d32;border-color:#e2b9b9;white-space:nowrap}.tc-admin-table td .tc-admin-delete:not(:disabled):hover{background:#fff0f0;border-color:#a12d32}.tc-admin-table td .tc-admin-delete:focus-visible{outline:2px solid #a12d32;outline-offset:2px}
+
+/* Registered profile fields are visible without opening a disclosure. */
+.tc-admin-profile-details{display:grid;gap:8px;margin:0;min-width:0}
+.tc-admin-profile-details dt{font-size:11px;font-weight:650;color:#687463}
+.tc-admin-profile-details dd{font-size:13px;line-height:1.5;margin:2px 0 0;overflow-wrap:anywhere;color:#263326}
+.tc-admin-history-details{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:14px;padding:14px;background:#f4f6f0;border:1px solid #e0e6dc;border-radius:10px;margin:4px 0}
+.tc-admin-lookup-buttons{display:flex;align-items:center;flex-wrap:wrap;gap:8px;margin:8px 0}

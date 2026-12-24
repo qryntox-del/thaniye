@@ -294,11 +294,12 @@ service cloud.firestore {
         exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.active == true;
     }
-    function thV8VerifiedPassword() {
+    function thV8VerifiedEmail() {
       return request.auth != null &&
-        request.auth.token.firebase.sign_in_provider == 'password' &&
+        request.auth.token.firebase.sign_in_provider in ['password', 'google.com'] &&
         request.auth.token.email_verified == true &&
         request.auth.token.email is string &&
+        request.auth.token.email.size() >= 1 &&
         request.auth.token.email.size() <= 254;
     }
     function thV8LegacyUnlinked(uid) {
@@ -308,10 +309,11 @@ service cloud.firestore {
     }
     function thV8Owner(uid) {
       return request.auth != null && request.auth.uid == uid &&
-        (thV8VerifiedPassword() || thV8LegacyUnlinked(uid));
+        ((thV8VerifiedEmail() && !exists(/databases/$(database)/documents/admins/$(uid))) ||
+          thV8LegacyUnlinked(uid));
     }
     function thV8ValidProfileEmail(d) {
-      return (thV8VerifiedPassword() && d.keys().hasAll(['email']) &&
+      return (thV8VerifiedEmail() && d.keys().hasAll(['email']) &&
         d.email == request.auth.token.email) ||
         (request.auth.token.firebase.sign_in_provider == 'anonymous' &&
           !d.keys().hasAny(['email']));
@@ -377,13 +379,13 @@ service cloud.firestore {
     match /thaniye_customers/{uid} {
       allow get: if thV8Admin() || (thV8Owner(uid) && !thV8Removed(uid));
       allow list: if thV8Admin();
-      allow create: if thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
+      allow create: if thV8VerifiedEmail() && thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
         request.resource.data.createdAt == request.time &&
         thCareProfileAllocation(uid,request.resource.data,thRefToday());
       allow update: if (thV8Owner(uid) && !thV8Removed(uid) && thV8ValidCustomer(uid) &&
         resource.data.consentVersion == 'customer-v2' &&
         (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt']) ||
-          (thV8VerifiedPassword() &&
+          (thV8VerifiedEmail() &&
             request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLoginAt','email'])))) || thCareAdminBackfill(uid);
       allow delete: if thV8DeleteAdmin() && thV8Removed(uid) &&
         (thCareLegacy(resource.data) ||

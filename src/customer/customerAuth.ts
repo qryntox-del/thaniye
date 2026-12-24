@@ -1,6 +1,6 @@
-import {createUserWithEmailAndPassword,signInWithEmailAndPassword,EmailAuthProvider,linkWithCredential,sendEmailVerification,sendPasswordResetEmail,signOut,type User} from 'firebase/auth';
+import {createUserWithEmailAndPassword,signInWithEmailAndPassword,EmailAuthProvider,linkWithCredential,sendEmailVerification,sendPasswordResetEmail,signOut,GoogleAuthProvider,signInWithPopup,linkWithPopup,signInWithCredential,browserPopupRedirectResolver,type User} from 'firebase/auth';
 import {doc,getDocFromServer} from 'firebase/firestore';
-import {customerServices,chooseCustomerPersistence,rememberVerifiedProfile,isPasswordCustomer,readCustomer} from './customerStore';
+import {customerServices,chooseCustomerPersistence,rememberVerifiedProfile,isEmailCustomer,readCustomer} from './customerStore';
 import {isDurable} from './sessionPersistence';
 
 export function validEmail(raw:string):string {
@@ -17,9 +17,11 @@ async function authReady(){
   await services.auth.authStateReady();
   return services;
 }
-async function rejectStaff(user:User){
+export async function assertCustomerAccount(user:User){
   const {auth,db}=await authReady();
-  const snap=await getDocFromServer(doc(db,'admins',user.uid));
+  let timer:ReturnType<typeof setTimeout>|undefined;
+  const timeout=new Promise<never>((_,reject)=>{timer=setTimeout(()=>reject(new Error('Your saved profile could not be loaded in time. Please retry your connection.')),12000);});
+  const snap=await Promise.race([getDocFromServer(doc(db,'admins',user.uid)),timeout]).finally(()=>clearTimeout(timer));
   if(auth.currentUser?.uid!==user.uid)throw new Error('Session changed.');
   if(snap.exists()){
     await signOut(auth);
@@ -48,6 +50,7 @@ export async function registerEmailAccount(emailInput:string,password:string,rem
     result=await signInWithEmailAndPassword(auth,email,password);
     if(result.user.uid!==linkedUid||auth.currentUser?.uid!==linkedUid)throw new Error('Session changed.');
   }
+  await assertCustomerAccount(result.user);
   rememberVerifiedProfile(mode);
   return {user:result.user,durable:isDurable(mode)};
 }
@@ -61,24 +64,103 @@ export async function loginEmailAccount(emailInput:string,password:string,rememb
   if(auth.currentUser?.uid!==previous?.uid)throw new Error('Session changed.');
   const result=await signInWithEmailAndPassword(auth,email,password);
   if(auth.currentUser?.uid!==result.user.uid)throw new Error('Session changed.');
-  await rejectStaff(result.user);
+  // Authentication alone is not sufficient: never expose a staff session
+  // in the customer UI, even briefly while checking its role.
+  try{await assertCustomerAccount(result.user);}
+  catch(error){
+    if(auth.currentUser?.uid===result.user.uid)await signOut(auth).catch(()=>{});
+    throw error;
+  }
   rememberVerifiedProfile(mode);
   return {user:result.user,durable:isDurable(mode)};
 }
+// A duplicate on fresh signup may be a previously interrupted onboarding.
+// Only try the supplied password, never merge by email or phone. A legacy
+// profile must be linked to its own UID and is never switched automatically.
+export async function startOrResumeEmailAccount(email:string,password:string,remember:boolean,legacyUid:string|null){
+  try{
+    const result=await registerEmailAccount(email,password,remember,legacyUid);
+    return {...result,resumed:false};
+  }catch(error){
+    const code=(error as {code?:string})?.code;
+    if(legacyUid||!(code==='auth/email-already-in-use'||code==='auth/credential-already-in-use'))throw error;
+    // loginEmailAccount independently checks that there is no legacy profile,
+    // that the password authenticates, and that this UID is not a staff UID.
+    try{
+      const result=await loginEmailAccount(email,password,remember);
+      return {...result,resumed:true};
+    }catch(loginError){
+      const loginCode=(loginError as {code?:string})?.code;
+      if(['auth/invalid-credential','auth/invalid-login-credentials','auth/wrong-password','auth/user-not-found'].includes(loginCode??'')){
+        throw new Error('Use your existing customer password.');
+      }
+      throw loginError;
+    }
+  }
+}
+// Google is handled by Firebase's actual OAuth popup. No Google password,
+// OAuth credential or personal profile is collected by custom browser storage.
+export async function loginGoogleAccount(remember:boolean,expectedLegacyUid:string|null){
+  const {auth}=await authReady();
+  const previous=auth.currentUser;
+  if(previous&&!previous.isAnonymous)throw new Error('Please sign out and start a new customer session.');
+  if(expectedLegacyUid&&(!previous?.isAnonymous||previous.uid!==expectedLegacyUid))throw new Error('Session changed.');
+  if(previous&&!expectedLegacyUid&&await readCustomer(previous))throw new Error('Link your existing profile from your dashboard.');
+  const mode=await chooseCustomerPersistence(auth,remember);
+  if(auth.currentUser?.uid!==previous?.uid)throw new Error('Session changed.');
+  const provider=new GoogleAuthProvider();
+  provider.setCustomParameters({prompt:'select_account'});
+  // Never fall back from a failed legacy link to sign-in with another UID.
+  let result=expectedLegacyUid
+    ? await linkWithPopup(previous!,provider,browserPopupRedirectResolver)
+    : await signInWithPopup(auth,provider,browserPopupRedirectResolver);
+  const uid=result.user.uid;
+  if(auth.currentUser?.uid!==uid||(expectedLegacyUid&&uid!==expectedLegacyUid))throw new Error('Session changed.');
+  try{
+    await assertCustomerAccount(result.user);
+    // A linked account can retain its anonymous session's provider claim.
+    // Establish Google authentication only after the link actually succeeded.
+    if(expectedLegacyUid&&(await result.user.getIdTokenResult()).signInProvider!=='google.com'){
+      const credential=GoogleAuthProvider.credentialFromResult(result);
+      if(!credential)throw new Error('Sign in again using the linked Google account.');
+      result=await signInWithCredential(auth,credential);
+      if(result.user.uid!==uid||auth.currentUser?.uid!==uid)throw new Error('Session changed.');
+    }
+    const token=await result.user.getIdTokenResult(true);
+    if(token.signInProvider!=='google.com'||token.claims.email_verified!==true||!result.user.emailVerified||!result.user.email)
+      throw new Error('Google could not confirm a verified email.');
+    if(auth.currentUser?.uid!==uid)throw new Error('Session changed.');
+  }catch(error){
+    // Do not accept an unauthorized or uncertain identity. Never erase a
+    // linked account or its data; a successful link can be recovered by Google.
+    if(auth.currentUser?.uid===uid&&!expectedLegacyUid)await signOut(auth).catch(()=>{});
+    throw error;
+  }
+  rememberVerifiedProfile(mode);
+  return {user:result.user,durable:isDurable(mode)};
+}
+
 export async function sendCustomerVerification(uid:string){
   const {auth}=await authReady();
   const user=auth.currentUser;
-  if(!user||user.uid!==uid||!isPasswordCustomer(user))throw new Error('Session changed.');
-  if(!user.emailVerified)await sendEmailVerification(user);
+  if(!user||user.uid!==uid||!isEmailCustomer(user))throw new Error('Session changed.');
+  if(user.emailVerified)return 'already-verified' as const;
+  await sendEmailVerification(user);
+  return 'requested' as const;
 }
 export async function refreshCustomerVerification(uid:string){
   const {auth}=await authReady();
   const user=auth.currentUser;
-  if(!user||user.uid!==uid||!isPasswordCustomer(user))throw new Error('Session changed.');
+  if(!user||user.uid!==uid||!isEmailCustomer(user))throw new Error('Session changed.');
   await user.reload();
+  if(auth.currentUser?.uid!==uid)throw new Error('Session changed.');
+  // No forced token refresh or private database read while still unverified.
+  // Only a verified token plus a fresh role check permits profile access.
+  if(!user.emailVerified)return user;
   await user.getIdToken(true);
   const current=auth.currentUser;
   if(!current||current.uid!==uid)throw new Error('Session changed.');
+  await assertCustomerAccount(current);
   return current;
 }
 export async function requestPasswordReset(emailInput:string){

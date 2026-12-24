@@ -93,6 +93,29 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
     }catch(e){if(token===generation.current)setError(customerError(e));}
     finally{if(token===generation.current)setBusy(false);}
   }
+  // Exact email lookup queries the database, not only the first 50 loaded
+  // records. Matching email records remain separate by Firebase UID.
+  async function findEmail() {
+    const entered=search.trim();
+    if(!customers||busy||saving)return;
+    if(entered.length>254||!/^\S+@\S+\.\S+$/.test(entered)){setError('Enter the customer’s exact email address.');return;}
+    const token=++generation.current;
+    setBusy(true);setError('');setNotice('');setPhoneHistory(null);setRows([]);setMore(false);setDrafts({});cursor.current=null;
+    try{
+      const admin=await requireAdmin();
+      const variants=[...new Set([entered,entered.toLowerCase()])];
+      const result=await getDocsFromServer(query(collection(db,CUSTOMERS),where('email','in',variants),limit(50)));
+      if(token!==generation.current||auth.currentUser?.uid!==admin)return;
+      const matches=result.docs.map(item=>{
+        const data=item.data() as Record<string,unknown>;
+        return {id:item.id,data,customer:parseCustomer(item.id,data)};
+      });
+      setRows(matches);
+      if(!matches.length)setNotice('No registered customer profile found with that email.');
+      else if(result.size===50)setNotice('Showing up to 50 exact email matches. Use a Care ID to find a specific account.');
+    }catch(e){if(token===generation.current)setError(customerError(e));}
+    finally{if(token===generation.current)setBusy(false);}
+  }
   async function changeStatus(id:string,next:RequestStatus) {
     if(saving)return;
     const token=generation.current;
@@ -146,11 +169,14 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
   const serviceLabel=(id:unknown)=>SERVICES_DATA.find(s=>s.id===id)?.title??string(id);
   const consultantLabel=(id:unknown)=>id?profiles.find(p=>p.id===id)?.fullName??string(id):'Thaniye team';
   const filtered=rows.filter(r=>(customers||status==='all'||r.data.status===status)&&
-    [r.id,customers?'TH-'+r.id:'',requestDisplayReference(r.id,r.data),r.customer?.name,r.customer?.phone,r.customer?.careId,serviceLabel(r.data.serviceId),consultantLabel(r.data.consultantId)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
+    [r.id,customers?'TH-'+r.id:'',requestDisplayReference(r.id,r.data),r.customer?.name,r.customer?.phone,r.customer?.email,r.customer?genderLabels[r.customer.gender]:'',r.customer?.careId,serviceLabel(r.data.serviceId),consultantLabel(r.data.consultantId)].join(' ').toLowerCase().includes(search.trim().toLowerCase()));
   return <section className="tf-panel tc-admin-records">
-    <div className="tf-top"><div><h2>{customers?'Customer Details':'Customer support requests'}</h2><p>{customers?'Customer profiles and their Care IDs. New mobile numbers are self-reported, not verified.':'Requests are saved before handoff. Mark Received only after the message arrives in the official WhatsApp inbox.'}</p></div><button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void load()}><RefreshCw size={16}/> Refresh</button></div>
-    <div className="tf-filter-row"><label><span><Search size={15}/> Search loaded records</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name, mobile, reference or Care ID"/></label>{!customers&&<label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label>}</div>
-    {customers&&<button type="button" className="tf-secondary" disabled={!search.trim()||busy||!!saving} onClick={findNumberHistory}><Search size={15}/> Find number history</button>}
+    <div className="tf-top"><div><h2>{customers?'Customer Details':'Customer support requests'}</h2><p>{customers?'Registered customer profiles from Google and email sign-in. Email is linked to the saved profile; mobile numbers are self-reported, not SMS-verified.':'Requests are saved before handoff. Mark Received only after the message arrives in the official WhatsApp inbox.'}</p></div><button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void load()}><RefreshCw size={16}/> Refresh</button></div>
+    <div className="tf-filter-row"><label><span><Search size={15}/> Search loaded records</span><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Name, email, mobile, reference or Care ID"/></label>{!customers&&<label>Status<select value={status} onChange={e=>setStatus(e.target.value)}><option value="all">All statuses</option>{Object.entries(statuses).map(([v,label])=><option value={v} key={v}>{label}</option>)}</select></label>}</div>
+    {customers&&<div className="tc-admin-lookup-buttons">
+      <button type="button" className="tf-secondary" disabled={!search.includes('@')||busy||!!saving} onClick={()=>void findEmail()}><Search size={15}/> Find exact email</button>
+      <button type="button" className="tf-secondary" disabled={!search.trim()||search.includes('@')||busy||!!saving} onClick={findNumberHistory}><Search size={15}/> Find number history</button>
+    </div>}
     {phoneHistory&&<AdminPhoneHistory key={phoneHistory.phone+':'+(phoneHistory.uid??'')} phone={phoneHistory.phone} initialUid={phoneHistory.uid} onClose={()=>setPhoneHistory(null)}/>}
     {<button type="button" className="tf-secondary" disabled={busy||!!saving||!search.trim()} onClick={()=>void findReference()}><Search size={15}/> {customers?'Find exact Care ID':'Find exact reference'}</button>}
     {<button type="button" className="tf-secondary" disabled={busy||!!saving} onClick={()=>void updateReferences()}>{customers?'Update old Care IDs':'Update old references'}</button>}
@@ -158,19 +184,23 @@ export function CustomerRecords({mode,profiles}:{mode:'customers'|'requests';pro
     {notice&&<p className="tf-message" role="status">{notice}</p>}
     <p className="tc-admin-count" role="status">{busy?'Loading records…':filtered.length+' shown · '+rows.length+' loaded'}</p>
     <div className="tc-admin-table-wrap"><table className="tc-admin-table"><thead><tr><th>Customer / Care ID</th><th>Customer details</th>{customers?<><th>Joined</th><th>Last profile save</th><th>Actions</th></>:<><th>Service / consultant</th><th>Enquiry</th><th>Created / reference</th><th>Status</th></>}</tr></thead><tbody>
-      {filtered.map(row=><tr key={row.id}><td><strong>{row.customer?.name??'Unavailable'}</strong><small>{row.customer?.careId??'Care ID unavailable'}</small></td><td>{row.customer?<details className="tc-admin-disclosure">
+      {filtered.map(row=><tr key={row.id}><td><strong>{row.customer?.name??'Unavailable'}</strong><small>{row.customer?.careId??'Care ID unavailable'}</small></td><td>{row.customer?(customers?<dl className="tc-admin-profile-details">
+        <div><dt>Full name</dt><dd>{row.customer.name}</dd></div>
+        <div><dt>Verified email</dt><dd>{row.customer.email||'Not linked (legacy account)'}</dd></div>
+        <div><dt>Gender</dt><dd>{genderLabels[row.customer.gender]}</dd></div>
+        <div><dt>Mobile (unverified)</dt><dd>{row.customer.phone}</dd></div>
+      </dl>:<details className="tc-admin-disclosure">
         <summary>View details</summary>
         <dl>
           <div><dt>Full name</dt><dd>{row.customer.name}</dd></div>
           <div><dt>Mobile (unverified)</dt><dd>{row.customer.phone}</dd></div>
-          <div><dt>Email</dt><dd>{row.customer.email??'Not linked'}</dd></div>
+          <div><dt>Verified email</dt><dd>{row.customer.email||'Not linked (legacy account)'}</dd></div>
           <div><dt>Gender</dt><dd>{genderLabels[row.customer.gender]}</dd></div>
           <div><dt>Care ID</dt><dd>{row.customer.careId}</dd></div>
-          {customers&&<><div><dt>Joined</dt><dd>{dateLabel(row.data.createdAt)}</dd></div><div><dt>Last saved</dt><dd>{dateLabel(row.data.lastLoginAt)}</dd></div><div><dt>Consent</dt><dd>{row.data.consentVersion==='customer-v2'?'Recorded':'Legacy profile'}</dd></div></>}
           {!customers&&<div><dt>Request reference</dt><dd>{requestDisplayReference(row.id,row.data)}</dd></div>}
         </dl>
-      </details>:<small>Details unavailable</small>}
-      {row.customer&&<button type="button" className="tf-secondary tc-admin-history-button" disabled={busy||!!saving} onClick={()=>setPhoneHistory({phone:row.customer!.phone,uid:row.customer!.uid})}>View history</button>}</td>
+      </details>):<small>Details unavailable</small>}
+      {row.customer&&<button type="button" className="tf-secondary tc-admin-history-button" disabled={busy||!!saving} onClick={()=>setPhoneHistory({phone:row.customer!.phone,uid:row.customer!.uid})} aria-label={'View customer history for '+row.customer.name}>View history</button>}</td>
         {customers?<><td>{dateLabel(row.data.createdAt)}</td><td>{dateLabel(row.data.lastLoginAt)}</td><td><button type="button" className="tf-secondary tc-admin-delete" disabled={busy||!!saving} aria-label={'Delete customer '+(row.customer?.name??row.id)} onClick={()=>void removeCustomer(row)}><Trash2 size={15}/>{saving===row.id?'Deleting…':'Delete'}</button></td></>:<><td><strong>{serviceLabel(row.data.serviceId)}</strong><small>{consultantLabel(row.data.consultantId)}</small></td><td>{string(row.data.requirement)||'—'}</td><td>{dateLabel(row.data.createdAt)}<small>{requestDisplayReference(row.id,row.data)}</small></td>
           <td><div className="tc-admin-status">{statuses[row.data.status as RequestStatus]??'Unknown'}</div><select aria-label={'Status for '+requestDisplayReference(row.id,row.data)} value={drafts[row.id]??string(row.data.status)} disabled={!!saving||busy} onChange={e=>setDrafts(old=>({...old,[row.id]:e.target.value as RequestStatus}))}>{Object.entries(statuses).map(([v,label])=><option key={v} value={v}>{label}</option>)}</select><button type="button" className="tf-secondary" disabled={!drafts[row.id]||drafts[row.id]===row.data.status||!!saving||busy} onClick={()=>void changeStatus(row.id,drafts[row.id])}>{saving===row.id?'Saving…':'Save status'}</button></td></>}
       </tr>)}

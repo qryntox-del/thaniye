@@ -107,7 +107,7 @@ export function App() {
     if (['/','/services','/consultants'].includes(path) && !initialLoginShown && customer.ready && !customer.error && new URLSearchParams(location.search).get('thaniye-admin') !== '1') {
       setInitialLoginShown(true);
       if (customer.profile) markReturningDevice();
-      else if (!pending && (customer.user || claimFirstWelcome())) {
+      else if (!pending && !customer.user && claimFirstWelcome()) {
         setPending({kind:'dashboard'});setLoginOpen(true);
       }
     }
@@ -115,15 +115,17 @@ export function App() {
   const [activeProfileId, setActiveProfileId] = useState<string | null>(null);
   const profileUid=customer.profile?.uid;
   useEffect(()=>{if(profileUid)markReturningDevice();},[profileUid]);
-  const previousProfileUid=useRef<string|undefined>(undefined);
+  const previousSessionUid=useRef<string|undefined>(undefined);
+  const sessionUid=customer.user?.uid;
   useEffect(()=>{
-    if(previousProfileUid.current&&!profileUid){
+    if(!customer.ready)return;
+    if(previousSessionUid.current&&previousSessionUid.current!==sessionUid){
       clearWhatsAppHandoff();
       setThankYou(null);setRequest(null);setSupportOpen(false);setActiveProfileId(null);
       setPending(null);setAccountMode(false);setLoginOpen(false);
     }
-    previousProfileUid.current=profileUid;
-  },[profileUid]);
+    previousSessionUid.current=profileUid??(previousSessionUid.current===sessionUid?previousSessionUid.current:undefined);
+  },[sessionUid,profileUid,customer.ready]);
   useEffect(()=>{
     if(!profileUid)return;
     let away=false;
@@ -262,8 +264,8 @@ export function App() {
         setPending(null);
         resumeIntent(pending);
       }else if(loginOpen&&!accountMode){
-        // Newly completed login or a recovered session: close the entry form.
-        setLoginOpen(false);
+        // Keep the same dialog mounted and open the confirmed dashboard.
+        setAccountMode(true);
       }
     }else if(pending){
       setAccountMode(false);setLoginOpen(true);
@@ -389,10 +391,10 @@ export function App() {
 
         <InstallThaniye />
         {pending && !customer.ready && !loginOpen && <CustomerDialog title="Checking your session" description="Restoring your Thaniye account…" onClose={closeLogin}><p className="tc-note" role="status">Please wait a moment.</p></CustomerDialog>}
-        {loginOpen && customer.ready && !customer.profile && customer.error
-          ? <CustomerDialog title="Could not restore your account" description="Your saved details could not be loaded. Please retry your connection." onClose={closeLogin}><p className="tc-note" role="alert">{customer.error}</p><button className="tc-primary" type="button" onClick={()=>location.reload()}>Retry session</button>{customer.user&&!customer.user.isAnonymous&&<button type="button" className="tc-text-button" onClick={()=>void customer.logout().catch(()=>location.reload())}>Sign out of this device</button>}</CustomerDialog>
-          : loginOpen && <CustomerLoginModal key={accountMode?'dashboard':'login'} profile={customer.profile} user={customer.user} dashboard={accountMode} sessionError={customer.error} onClose={closeLogin}
-          onComplete={customer.accept} onLogout={async()=>{await customer.logout();clearWhatsAppHandoff();setThankYou(null);setSupportOpen(false);setRequest(null);setActiveProfileId(null);setPending(null);setAccountMode(false);setLoginOpen(false);}}/>}
+        {loginOpen && <CustomerLoginModal profile={customer.profile} user={customer.user} dashboard={accountMode}
+          sessionKind={customer.kind} sessionReady={customer.ready} sessionError={customer.error} beginOperation={customer.beginOperation} onRetrySession={customer.retry} onClose={closeLogin}
+          onComplete={async(user,profile)=>{await customer.accept(user,profile);if(profile&&!pending){setAccountMode(true);setLoginOpen(true);}}}
+          onLogout={async()=>{await customer.logout();clearWhatsAppHandoff();setThankYou(null);setSupportOpen(false);setRequest(null);setActiveProfileId(null);setPending(null);setAccountMode(false);setLoginOpen(false);}}/>}
         {request && customer.ready && customer.profile && !loginOpen &&
           <CustomerRequestModal key={(request.serviceId??'all')+':'+(request.consultantId??'team')} profile={customer.profile}
             services={services} consultants={consultants} initialServiceId={request.serviceId} initialConsultantId={request.consultantId}
